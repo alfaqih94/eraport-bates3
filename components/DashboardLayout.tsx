@@ -38,34 +38,10 @@ const adminMenu: NavItem[] = [
 
 const guruMenu: NavItem[] = [
   { label: "Dashboard", href: "/guru", icon: LayoutDashboard },
-  {
-    label: "Tujuan Pembelajaran",
-    href: "/guru/tp",
-    icon: BookOpen,
-    disabled: true,
-    badge: "Tahap 4",
-  },
-  {
-    label: "Input Nilai",
-    href: "/guru/nilai",
-    icon: ClipboardList,
-    disabled: true,
-    badge: "Tahap 4",
-  },
-  {
-    label: "Data Wali Kelas",
-    href: "/guru/wali-kelas",
-    icon: Users,
-    disabled: true,
-    badge: "Tahap 5",
-  },
-  {
-    label: "Cetak Rapor",
-    href: "/guru/cetak",
-    icon: FileText,
-    disabled: true,
-    badge: "Tahap 5",
-  },
+  { label: "Tujuan Pembelajaran", href: "/guru/tp", icon: BookOpen },
+  { label: "Input Nilai", href: "/guru/nilai", icon: ClipboardList },
+  { label: "Data Wali Kelas", href: "/guru/wali-kelas", icon: Users },
+  { label: "Cetak Rapor", href: "/guru/cetak", icon: FileText },
 ];
 
 export default function DashboardLayout({
@@ -88,16 +64,16 @@ export default function DashboardLayout({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen bg-slate-50 flex print:block print:min-h-0 print:bg-white">
       {sidebarOpen && (
         <div
-          className="fixed inset-0 bg-slate-900/40 z-30 lg:hidden"
+          className="fixed inset-0 bg-slate-900/40 z-30 lg:hidden print:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ease-in-out ${
+        className={`fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ease-in-out print:hidden ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
@@ -196,8 +172,8 @@ export default function DashboardLayout({
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20">
+      <div className="flex-1 flex flex-col min-w-0 print:block">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20 print:hidden">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
@@ -220,7 +196,7 @@ export default function DashboardLayout({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto print:p-0 print:m-0 print:max-w-none">
           {children}
         </main>
       </div>

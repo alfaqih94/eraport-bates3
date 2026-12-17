@@ -66,3 +66,61 @@ export interface StudentData {
   namaIbu: string;
   classId: string;
 }
+
+export interface LearningObjective {
+  id: string;
+  subjectId: string;
+  tingkat: number; // 1 sampai 6
+  semester: Semester;
+  kodeTP: string; // contoh: TP.1
+  deskripsiTP: string;
+  createdBy?: string;
+}
+
+export interface GradeData {
+  id: string;
+  studentId: string;
+  subjectId: string;
+  classId: string;
+  tahunAjaran: string;
+  semester: Semester;
+  nilaiTP: Record<string, number | null>;
+  rataTP: number | null;
+  nilaiSAS: number | null;
+  bobotTP: number;
+  bobotSAS: number;
+  nilaiAkhir: number | null;
+  deskripsiTertinggi: string;
+  deskripsiTerendah: string;
+  deskripsiManual: boolean;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export type ExtracurricularPredikat =
+  | "Sangat Baik"
+  | "Baik"
+  | "Cukup"
+  | "Kurang";
+
+export interface ExtracurricularItem {
+  nama: string;
+  predikat: ExtracurricularPredikat;
+  keterangan: string;
+}
+
+export interface ClassReportData {
+  id: string;
+  studentId: string;
+  classId: string;
+  tahunAjaran: string;
+  semester: Semester;
+  sakit: number;
+  izin: number;
+  alfa: number;
+  ekstrakurikuler: ExtracurricularItem[];
+  catatanWali: string;
+  keputusanNaik: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}

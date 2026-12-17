@@ -59,3 +59,47 @@
     box-shadow: 0 0 0px 1000px #ffffff inset;
   }
 }
+
+/* Aturan cetak rapor PDF */
+@media print {
+  html,
+  body {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .rapor-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    background-color: #ffffff !important;
+  }
+
+  .rapor-page-break {
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .rapor-avoid-break {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .rapor-table thead {
+    display: table-header-group;
+  }
+
+  .rapor-table tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}
