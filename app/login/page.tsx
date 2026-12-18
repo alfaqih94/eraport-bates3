@@ -135,9 +135,11 @@ export default function LoginPage() {
           <div className="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-4 backdrop-blur-sm">
             <School className="w-8 h-8 text-white" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">e-Raport SD</h1>
+          <h1 className="text-2xl font-bold tracking-tight">
+            e-Raport UPTD SDN BATES 3
+          </h1>
           <p className="text-blue-100 text-sm mt-1">
-            Sistem Penilaian Kurikulum Merdeka • BATES3
+            Sistem e-Raport Kurikulum Merdeka
           </p>
         </div>
 
@@ -146,8 +148,9 @@ export default function LoginPage() {
           <h2 className="text-lg font-semibold text-slate-800 mb-1">
             Masuk ke Akun Anda
           </h2>
-          <p className="text-sm text-slate-500 mb-6">
-            Gunakan email dan kata sandi yang diberikan oleh operator sekolah.
+          <p className="text-sm font-italic text-slate-500 mb-6">
+            Gunakan email dan kata sandi yang diberikan oleh Operator/Admin
+            Sekolah.
           </p>
 
           {errorMsg && (
@@ -222,7 +225,7 @@ export default function LoginPage() {
               {submitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Memverifikasi...</span>
+                  <span>Memverifikasi Akun</span>
                 </>
               ) : (
                 <>
@@ -233,7 +236,7 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <p className="text-center text-xs text-slate-400 mt-6">
+          <p className="text-center font-italic text-xs text-slate-400 mt-6">
             Lupa kata sandi atau belum memiliki akun? Hubungi Admin / Operator
             Sekolah.
           </p>
