@@ -12,11 +12,11 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
-import * as XLSX from "xlsx";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
+import { exportLegerExcel } from "@/lib/exportLeger";
 import {
   CATATAN_WALI_TEMPLATES,
   EXTRACURRICULAR_SUGGESTIONS,
@@ -98,6 +98,7 @@ export default function WaliKelasPage() {
 
   const [loadingTable, setLoadingTable] = useState(false);
   const [savingAttendance, setSavingAttendance] = useState(false);
+  const [exportingLeger, setExportingLeger] = useState(false);
 
   // Modal Detail Rapor per Siswa
   const [editingStudent, setEditingStudent] = useState<StudentData | null>(
@@ -159,7 +160,6 @@ export default function WaliKelasPage() {
     init();
   }, []);
 
-  // Hanya tampilkan kelas tempat guru menjadi Wali Kelas
   const waliClasses = useMemo(
     () => getWaliKelasClasses(profile?.uid, classes),
     [profile?.uid, classes],
@@ -371,7 +371,6 @@ export default function WaliKelasPage() {
     };
   }, [summaryRows, students.length, classSubjects.length]);
 
-  // Simpan massal perubahan absensi (S/I/A) tanpa menimpa ekskul/catatan
   const handleSaveAllAttendance = async () => {
     if (!selectedClass || !settings || dirtyStudentIds.size === 0) return;
 
@@ -459,7 +458,6 @@ export default function WaliKelasPage() {
     }
   };
 
-  // Buka Modal Detail Wali Kelas
   const openDetailModal = (student: StudentData) => {
     const existing = reportsByStudent[student.id];
     const att = attendanceDrafts[student.id] || {
@@ -586,59 +584,35 @@ export default function WaliKelasPage() {
     }
   };
 
-  // Export Leger Nilai 1 Kelas ke Excel
-  const handleExportLegerExcel = () => {
-    if (!selectedClass || !settings || summaryRows.length === 0) return;
-
-    const rows = summaryRows.map((row, idx) => {
-      const gSubMap = gradesByStudentSubject[row.student.id] || {};
-      const record: Record<string, string | number> = {
-        No: idx + 1,
-        NIS: row.student.nis || "",
-        NISN: row.student.nisn || "",
-        "Nama Siswa": row.student.namaLengkap,
-        JK: row.student.jenisKelamin,
-      };
-
-      let totalNA = 0;
-      let countNA = 0;
-      for (const sub of classSubjects) {
-        const val = gSubMap[sub.id]?.nilaiAkhir;
-        if (typeof val === "number" && Number.isFinite(val)) {
-          record[sub.kodeMapel] = val;
-          totalNA += val;
-          countNA++;
-        } else {
-          record[sub.kodeMapel] = "";
-        }
-      }
-
-      record["Jumlah Nilai"] = countNA > 0 ? totalNA : "";
-      record["Rata-rata"] =
-        countNA > 0 ? Math.round((totalNA / countNA) * 10) / 10 : "";
-      record["Sakit"] = parseAttendanceNumber(row.att.sakit);
-      record["Izin"] = parseAttendanceNumber(row.att.izin);
-      record["Alfa"] = parseAttendanceNumber(row.att.alfa);
-      record["Ekstrakurikuler"] = (row.report?.ekstrakurikuler || [])
-        .map((e) => `${e.nama} (${e.predikat})`)
-        .join("; ");
-      record["Catatan Wali"] = row.report?.catatanWali || "";
-      if (settings.semester === "Genap") {
-        record["Keputusan"] = row.report?.keputusanNaik || "";
-      }
-      return record;
-    });
-
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Leger Kelas");
-
-    const taSafe = settings.tahunAjaran.replace(/[\/\s]+/g, "-");
-    const classSafe = selectedClass.namaKelas.replace(/[\/\s]+/g, "-");
-    XLSX.writeFile(
-      wb,
-      `Leger_${classSafe}_${taSafe}_${settings.semester}.xlsx`,
-    );
+  // Unduh Leger Nilai Berformat Resmi (warna, rumus, grafik daya serap, tanda tangan)
+  const handleExportLegerExcel = async () => {
+    if (!selectedClass || !settings || students.length === 0) return;
+    setNotice(null);
+    setExportingLeger(true);
+    try {
+      await exportLegerExcel({
+        settings,
+        cls: selectedClass,
+        students,
+        subjects: classSubjects,
+        gradesByStudentSubject,
+        waliKelas: {
+          nama: profile?.nama || "",
+          nip: profile?.nip,
+        },
+      });
+    } catch (err) {
+      console.error(err);
+      setNotice({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Gagal membuat file Leger Excel.",
+      });
+    } finally {
+      setExportingLeger(false);
+    }
   };
 
   return (
@@ -754,10 +728,19 @@ export default function WaliKelasPage() {
                   <button
                     type="button"
                     onClick={handleExportLegerExcel}
-                    disabled={loadingTable || summaryRows.length === 0}
+                    disabled={
+                      loadingTable ||
+                      exportingLeger ||
+                      summaryRows.length === 0 ||
+                      classSubjects.length === 0
+                    }
                     className="bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 border border-slate-300 font-semibold px-3.5 py-2.5 rounded-xl text-sm flex items-center gap-1.5 transition cursor-pointer"
                   >
-                    <Download className="w-4 h-4" />
+                    {exportingLeger ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
                     <span>Leger Excel</span>
                   </button>
 
@@ -1066,7 +1049,7 @@ export default function WaliKelasPage() {
           </>
         )}
 
-        {/* Modal Detail Wali Kelas (Absensi, Ekskul, Catatan, Keputusan) */}
+        {/* Modal Detail Wali Kelas */}
         {editingStudent && selectedClass && settings && (
           <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
@@ -1100,7 +1083,6 @@ export default function WaliKelasPage() {
                   </div>
                 )}
 
-                {/* 1. Ketidakhadiran */}
                 <div>
                   <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                     1. Ketidakhadiran (Hari)
@@ -1148,7 +1130,6 @@ export default function WaliKelasPage() {
                   </div>
                 </div>
 
-                {/* 2. Ekstrakurikuler */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -1239,7 +1220,6 @@ export default function WaliKelasPage() {
                   )}
                 </div>
 
-                {/* 3. Catatan Wali Kelas */}
                 <div>
                   <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                     3. Catatan Wali Kelas
@@ -1265,7 +1245,6 @@ export default function WaliKelasPage() {
                   />
                 </div>
 
-                {/* 4. Keputusan Kenaikan Kelas / Kelulusan (Semester Genap) */}
                 {settings.semester === "Genap" && (
                   <div>
                     <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">

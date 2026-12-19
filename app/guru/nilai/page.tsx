@@ -17,7 +17,7 @@ import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
 import {
-  computeFinalScore,
+  cleanTPText,
   generateDescriptions,
   makeGradeDocId,
   parseScoreInput,
@@ -46,29 +46,105 @@ import {
   AlertCircle,
   Download,
   SlidersHorizontal,
-  Pencil,
+  Eye,
   RotateCcw,
   X,
   ArrowRight,
   Info,
   BookOpen,
   Lock,
+  Check,
 } from "lucide-react";
 
 interface RowDraft {
   tpInputs: Record<string, string>;
+  tpStatus: Record<string, boolean | null>;
+  stsInput: string;
   sasInput: string;
   deskripsiManual: boolean;
   customTertinggi: string;
   customTerendah: string;
 }
 
-const WEIGHT_PRESETS: { label: string; bobotTP: number; bobotSAS: number }[] = [
-  { label: "100% TP", bobotTP: 100, bobotSAS: 0 },
-  { label: "70 / 30", bobotTP: 70, bobotSAS: 30 },
-  { label: "60 / 40", bobotTP: 60, bobotSAS: 40 },
-  { label: "50 / 50", bobotTP: 50, bobotSAS: 50 },
-];
+const WEIGHT_PRESETS: { label: string; bobotSTS: number; bobotSAS: number }[] =
+  [
+    { label: "TP 100%", bobotSTS: 0, bobotSAS: 0 },
+    { label: "60 / 20 / 20", bobotSTS: 20, bobotSAS: 20 },
+    { label: "50 / 25 / 25", bobotSTS: 25, bobotSAS: 25 },
+    { label: "40 / 30 / 30", bobotSTS: 30, bobotSAS: 30 },
+  ];
+
+function joinIndonesianList(items: string[]): string {
+  if (items.length === 0) return "";
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return `${items[0]} dan ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")}, dan ${items[items.length - 1]}`;
+}
+
+function generateDescriptionsFromStatus(
+  tpStatus: Record<string, boolean | null>,
+  tps: LearningObjective[],
+): { deskripsiTertinggi: string; deskripsiTerendah: string } {
+  const achieved = tps
+    .filter((tp) => tpStatus[tp.id] === true)
+    .map((tp) => cleanTPText(tp.deskripsiTP))
+    .filter(Boolean);
+  const notAchieved = tps
+    .filter((tp) => tpStatus[tp.id] === false)
+    .map((tp) => cleanTPText(tp.deskripsiTP))
+    .filter(Boolean);
+
+  return {
+    deskripsiTertinggi:
+      achieved.length > 0
+        ? `Menunjukkan penguasaan yang baik dalam ${joinIndonesianList(achieved)}.`
+        : "",
+    deskripsiTerendah:
+      notAchieved.length > 0
+        ? `Perlu bimbingan dan pendampingan dalam ${joinIndonesianList(notAchieved)}.`
+        : "",
+  };
+}
+
+function computeScoreWithSTS(
+  nilaiTP: Record<string, number | null>,
+  tps: LearningObjective[],
+  nilaiSTS: number | null,
+  nilaiSAS: number | null,
+  bobotTP: number,
+  bobotSTS: number,
+  bobotSAS: number,
+): { rataTP: number | null; nilaiAkhir: number | null } {
+  const tpValues = tps
+    .map((tp) => nilaiTP[tp.id])
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+
+  const rataTP =
+    tpValues.length > 0
+      ? tpValues.reduce((acc, v) => acc + v, 0) / tpValues.length
+      : null;
+
+  let weightedSum = 0;
+  let activeWeight = 0;
+
+  if (rataTP !== null && bobotTP > 0) {
+    weightedSum += rataTP * bobotTP;
+    activeWeight += bobotTP;
+  }
+  if (nilaiSTS !== null && bobotSTS > 0) {
+    weightedSum += nilaiSTS * bobotSTS;
+    activeWeight += bobotSTS;
+  }
+  if (nilaiSAS !== null && bobotSAS > 0) {
+    weightedSum += nilaiSAS * bobotSAS;
+    activeWeight += bobotSAS;
+  }
+
+  const nilaiAkhir =
+    activeWeight > 0 ? Math.round(weightedSum / activeWeight) : null;
+
+  return { rataTP, nilaiAkhir };
+}
 
 export default function InputNilaiPage() {
   const { profile } = useAuth();
@@ -86,14 +162,16 @@ export default function InputNilaiPage() {
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
   const [existingDocIds, setExistingDocIds] = useState<Set<string>>(new Set());
 
-  const [bobotTP, setBobotTP] = useState(60);
-  const [bobotSAS, setBobotSAS] = useState(40);
+  // 2 input persentase manual: STS dan SAS; TP otomatis mengikuti sisa persentase
+  const [bobotSTS, setBobotSTS] = useState(20);
+  const [bobotSAS, setBobotSAS] = useState(20);
+  const bobotTP = Math.max(0, 100 - bobotSTS - bobotSAS);
 
   const [loadingTable, setLoadingTable] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
 
-  // Modal Edit Deskripsi Manual
+  // Modal Pratinjau / Edit Deskripsi Manual
   const [editingStudent, setEditingStudent] = useState<StudentData | null>(
     null,
   );
@@ -105,7 +183,6 @@ export default function InputNilaiPage() {
     text: string;
   } | null>(null);
 
-  // Muat profil sekolah, daftar kelas, dan mapel
   useEffect(() => {
     async function init() {
       try {
@@ -148,13 +225,11 @@ export default function InputNilaiPage() {
     init();
   }, []);
 
-  // Filter kelas dan mapel sesuai penugasan mengajar guru
   const allowedClasses = useMemo(
     () => getAllowedClassesForTeacher(profile, classes),
     [profile, classes],
   );
 
-  // Sinkronkan selectedClassId agar selalu berada di dalam allowedClasses
   useEffect(() => {
     if (initLoading) return;
     if (allowedClasses.length === 0) {
@@ -186,7 +261,6 @@ export default function InputNilaiPage() {
     [availableSubjects, selectedSubjectId],
   );
 
-  // Pastikan selectedSubjectId valid ketika kelas berubah
   useEffect(() => {
     if (initLoading || !selectedClassId) return;
     if (availableSubjects.length === 0) {
@@ -199,7 +273,6 @@ export default function InputNilaiPage() {
     }
   }, [availableSubjects, selectedSubjectId, selectedClassId, initLoading]);
 
-  // Muat siswa, TP, dan nilai tersimpan
   const loadGradeTable = useCallback(async () => {
     if (
       !selectedClass ||
@@ -264,44 +337,67 @@ export default function InputNilaiPage() {
 
       const gradeByStudent = new Map<string, GradeData>();
       const docIds = new Set<string>();
-      let savedBobotTP: number | null = null;
-      let savedBobotSAS: number | null = null;
+      let loadedBobotSTS: number | null = null;
+      let loadedBobotSAS: number | null = null;
 
       gradesSnap.docs.forEach((d) => {
         const data = d.data() as GradeData;
         gradeByStudent.set(data.studentId, { ...data, id: d.id });
         docIds.add(d.id);
-        if (
-          savedBobotTP === null &&
-          typeof data.bobotTP === "number" &&
-          typeof data.bobotSAS === "number" &&
-          data.bobotTP + data.bobotSAS === 100
-        ) {
-          savedBobotTP = data.bobotTP;
-          savedBobotSAS = data.bobotSAS;
+
+        if (loadedBobotSTS === null && loadedBobotSAS === null) {
+          if (
+            typeof data.bobotSTS === "number" &&
+            typeof data.bobotSAS === "number" &&
+            data.bobotSTS >= 0 &&
+            data.bobotSAS >= 0 &&
+            data.bobotSTS + data.bobotSAS <= 100
+          ) {
+            loadedBobotSTS = data.bobotSTS;
+            loadedBobotSAS = data.bobotSAS;
+          } else if (
+            typeof data.bobotTP === "number" &&
+            typeof data.bobotSAS === "number" &&
+            data.bobotTP + data.bobotSAS === 100
+          ) {
+            // Kompatibel dengan data nilai lama sebelum kolom STS ditambahkan
+            loadedBobotSTS = 0;
+            loadedBobotSAS = data.bobotSAS;
+          }
         }
       });
 
-      if (savedBobotTP !== null && savedBobotSAS !== null) {
-        setBobotTP(savedBobotTP);
-        setBobotSAS(savedBobotSAS);
+      if (loadedBobotSTS !== null && loadedBobotSAS !== null) {
+        setBobotSTS(loadedBobotSTS);
+        setBobotSAS(loadedBobotSAS);
       } else {
-        setBobotTP(60);
-        setBobotSAS(40);
+        setBobotSTS(20);
+        setBobotSAS(20);
       }
 
       const initialDrafts: Record<string, RowDraft> = {};
       for (const s of studentList) {
         const existing = gradeByStudent.get(s.id);
         const tpInputs: Record<string, string> = {};
+        const tpStatus: Record<string, boolean | null> = {};
+
         for (const tp of tpList) {
           const val = existing?.nilaiTP?.[tp.id];
           tpInputs[tp.id] =
             typeof val === "number" && Number.isFinite(val) ? String(val) : "";
+
+          const st = existing?.tpStatus?.[tp.id];
+          tpStatus[tp.id] = typeof st === "boolean" ? st : null;
         }
 
         initialDrafts[s.id] = {
           tpInputs,
+          tpStatus,
+          stsInput:
+            typeof existing?.nilaiSTS === "number" &&
+            Number.isFinite(existing.nilaiSTS)
+              ? String(existing.nilaiSTS)
+              : "",
           sasInput:
             typeof existing?.nilaiSAS === "number" &&
             Number.isFinite(existing.nilaiSAS)
@@ -335,7 +431,6 @@ export default function InputNilaiPage() {
     }
   }, [initLoading, loadGradeTable]);
 
-  // Konfirmasi jika pindah kelas/mapel saat ada nilai belum disimpan
   const handleSelectClass = (nextClassId: string) => {
     if (
       isDirty &&
@@ -360,24 +455,84 @@ export default function InputNilaiPage() {
     setSelectedSubjectId(nextSubjectId);
   };
 
+  const emptyDraft = (): RowDraft => ({
+    tpInputs: {},
+    tpStatus: {},
+    stsInput: "",
+    sasInput: "",
+    deskripsiManual: false,
+    customTertinggi: "",
+    customTerendah: "",
+  });
+
   const updateTPInput = (studentId: string, tpId: string, value: string) => {
     setDrafts((prev) => {
-      const current = prev[studentId] || {
-        tpInputs: {},
-        sasInput: "",
-        deskripsiManual: false,
-        customTertinggi: "",
-        customTerendah: "",
-      };
+      const current = prev[studentId] || emptyDraft();
       return {
         ...prev,
         [studentId]: {
           ...current,
-          tpInputs: {
-            ...current.tpInputs,
-            [tpId]: value,
-          },
+          tpInputs: { ...current.tpInputs, [tpId]: value },
         },
+      };
+    });
+    setIsDirty(true);
+    if (notice) setNotice(null);
+  };
+
+  const toggleTPStatus = (
+    studentId: string,
+    tpId: string,
+    nextVal: boolean,
+  ) => {
+    setDrafts((prev) => {
+      const current = prev[studentId] || emptyDraft();
+      const prevVal = current.tpStatus[tpId];
+      // Klik ulang tombol aktif untuk mengosongkan pilihan
+      const finalVal: boolean | null = prevVal === nextVal ? null : nextVal;
+      return {
+        ...prev,
+        [studentId]: {
+          ...current,
+          tpStatus: { ...current.tpStatus, [tpId]: finalVal },
+          // Mengubah status TP otomatis beralih dari mode manual ke otomatis
+          deskripsiManual: false,
+        },
+      };
+    });
+    setIsDirty(true);
+    if (notice) setNotice(null);
+  };
+
+  const setAllTPStatusForStudent = (
+    studentId: string,
+    value: boolean | null,
+  ) => {
+    setDrafts((prev) => {
+      const current = prev[studentId] || emptyDraft();
+      const nextStatus: Record<string, boolean | null> = {};
+      for (const tp of tps) {
+        nextStatus[tp.id] = value;
+      }
+      return {
+        ...prev,
+        [studentId]: {
+          ...current,
+          tpStatus: nextStatus,
+          deskripsiManual: false,
+        },
+      };
+    });
+    setIsDirty(true);
+    if (notice) setNotice(null);
+  };
+
+  const updateSTSInput = (studentId: string, value: string) => {
+    setDrafts((prev) => {
+      const current = prev[studentId] || emptyDraft();
+      return {
+        ...prev,
+        [studentId]: { ...current, stsInput: value },
       };
     });
     setIsDirty(true);
@@ -386,43 +541,47 @@ export default function InputNilaiPage() {
 
   const updateSASInput = (studentId: string, value: string) => {
     setDrafts((prev) => {
-      const current = prev[studentId] || {
-        tpInputs: {},
-        sasInput: "",
-        deskripsiManual: false,
-        customTertinggi: "",
-        customTerendah: "",
-      };
+      const current = prev[studentId] || emptyDraft();
       return {
         ...prev,
-        [studentId]: {
-          ...current,
-          sasInput: value,
-        },
+        [studentId]: { ...current, sasInput: value },
       };
     });
     setIsDirty(true);
     if (notice) setNotice(null);
   };
 
-  const handleWeightChange = (nextBobotTP: number) => {
-    const clamped = Math.max(0, Math.min(100, Math.round(nextBobotTP)));
-    setBobotTP(clamped);
-    setBobotSAS(100 - clamped);
+  // Input manual STS dan SAS, menjaga total tidak melebihi 100% (TP otomatis sisanya)
+  const handleSTSWeightChange = (raw: number) => {
+    const val = Math.max(0, Math.min(100, Math.round(raw || 0)));
+    setBobotSTS(val);
+    if (val + bobotSAS > 100) {
+      setBobotSAS(100 - val);
+    }
     setIsDirty(true);
     if (notice) setNotice(null);
   };
 
-  // Hitung nilai akhir, validasi, dan deskripsi secara langsung per siswa
+  const handleSASWeightChange = (raw: number) => {
+    const val = Math.max(0, Math.min(100, Math.round(raw || 0)));
+    setBobotSAS(val);
+    if (bobotSTS + val > 100) {
+      setBobotSTS(100 - val);
+    }
+    setIsDirty(true);
+    if (notice) setNotice(null);
+  };
+
+  const applyPreset = (sts: number, sas: number) => {
+    setBobotSTS(sts);
+    setBobotSAS(sas);
+    setIsDirty(true);
+    if (notice) setNotice(null);
+  };
+
   const computedRows = useMemo(() => {
     return students.map((student) => {
-      const draft: RowDraft = drafts[student.id] || {
-        tpInputs: {},
-        sasInput: "",
-        deskripsiManual: false,
-        customTertinggi: "",
-        customTerendah: "",
-      };
+      const draft: RowDraft = drafts[student.id] || emptyDraft();
 
       const nilaiTP: Record<string, number | null> = {};
       const invalidTPIds = new Set<string>();
@@ -435,16 +594,28 @@ export default function InputNilaiPage() {
         if (parsed.value !== null) scoredTPCount++;
       }
 
+      const stsParsed = parseScoreInput(draft.stsInput);
       const sasParsed = parseScoreInput(draft.sasInput);
-      const { rataTP, nilaiAkhir } = computeFinalScore(
+
+      const { rataTP, nilaiAkhir } = computeScoreWithSTS(
         nilaiTP,
         tps,
+        stsParsed.value,
         sasParsed.value,
         bobotTP,
+        bobotSTS,
         bobotSAS,
       );
 
-      const autoDesc = generateDescriptions(nilaiTP, tps);
+      const hasChosenTPStatus = tps.some(
+        (tp) => typeof draft.tpStatus[tp.id] === "boolean",
+      );
+
+      // Utamakan pilihan tombol Tercapai/Belum; bila belum dipilih sama sekali, fallback ke skor TP
+      const autoDesc = hasChosenTPStatus
+        ? generateDescriptionsFromStatus(draft.tpStatus, tps)
+        : generateDescriptions(nilaiTP, tps);
+
       const deskripsiTertinggi = draft.deskripsiManual
         ? draft.customTertinggi
         : autoDesc.deskripsiTertinggi;
@@ -457,23 +628,28 @@ export default function InputNilaiPage() {
         draft,
         nilaiTP,
         invalidTPIds,
+        stsValue: stsParsed.value,
+        stsInvalid: stsParsed.invalid,
         sasValue: sasParsed.value,
         sasInvalid: sasParsed.invalid,
         scoredTPCount,
+        hasChosenTPStatus,
         rataTP,
         nilaiAkhir,
         autoDesc,
         deskripsiTertinggi,
         deskripsiTerendah,
-        hasInvalid: invalidTPIds.size > 0 || sasParsed.invalid,
+        hasInvalid:
+          invalidTPIds.size > 0 || stsParsed.invalid || sasParsed.invalid,
       };
     });
-  }, [students, drafts, tps, bobotTP, bobotSAS]);
+  }, [students, drafts, tps, bobotTP, bobotSTS, bobotSAS]);
 
   const invalidCellCount = useMemo(() => {
     let total = 0;
     for (const r of computedRows) {
-      total += r.invalidTPIds.size + (r.sasInvalid ? 1 : 0);
+      total +=
+        r.invalidTPIds.size + (r.stsInvalid ? 1 : 0) + (r.sasInvalid ? 1 : 0);
     }
     return total;
   }, [computedRows]);
@@ -483,7 +659,6 @@ export default function InputNilaiPage() {
     [computedRows],
   );
 
-  // Modal Edit Deskripsi Manual
   const openDescModal = (row: (typeof computedRows)[number]) => {
     setEditingStudent(row.student);
     setModalTertinggi(row.deskripsiTertinggi);
@@ -528,7 +703,6 @@ export default function InputNilaiPage() {
     setIsDirty(true);
   };
 
-  // Simpan semua nilai ke Firestore via writeBatch
   const handleSaveAll = async () => {
     if (!selectedClass || !selectedSubject || !settings) return;
     setNotice(null);
@@ -570,11 +744,19 @@ export default function InputNilaiPage() {
 
         const hasAnyData =
           row.scoredTPCount > 0 ||
+          row.hasChosenTPStatus ||
+          row.stsValue !== null ||
           row.sasValue !== null ||
           row.draft.deskripsiManual;
 
         if (!hasAnyData && !existingDocIds.has(docId)) {
           continue;
+        }
+
+        const cleanTpStatus: Record<string, boolean | null> = {};
+        for (const tp of tps) {
+          const val = row.draft.tpStatus[tp.id];
+          cleanTpStatus[tp.id] = typeof val === "boolean" ? val : null;
         }
 
         docsToWrite.push({
@@ -587,9 +769,12 @@ export default function InputNilaiPage() {
             tahunAjaran: settings.tahunAjaran,
             semester: settings.semester,
             nilaiTP: row.nilaiTP,
+            tpStatus: cleanTpStatus,
             rataTP: row.rataTP,
+            nilaiSTS: row.stsValue,
             nilaiSAS: row.sasValue,
             bobotTP,
+            bobotSTS,
             bobotSAS,
             nilaiAkhir: row.nilaiAkhir,
             deskripsiTertinggi: row.deskripsiTertinggi,
@@ -604,7 +789,7 @@ export default function InputNilaiPage() {
       if (docsToWrite.length === 0) {
         setNotice({
           type: "error",
-          text: "Belum ada nilai yang diisi untuk disimpan.",
+          text: "Belum ada nilai atau ketercapaian TP yang diisi untuk disimpan.",
         });
         return;
       }
@@ -639,7 +824,6 @@ export default function InputNilaiPage() {
     }
   };
 
-  // Export rekap nilai ke Excel
   const handleExportExcel = () => {
     if (
       !selectedClass ||
@@ -661,9 +845,14 @@ export default function InputNilaiPage() {
       for (const tp of tps) {
         record[tp.kodeTP] =
           row.nilaiTP[tp.id] !== null ? row.nilaiTP[tp.id]! : "";
+        const st = row.draft.tpStatus[tp.id];
+        record[`Status ${tp.kodeTP}`] =
+          st === true ? "Tercapai" : st === false ? "Belum" : "";
       }
 
-      record["Rata-rata TP"] = row.rataTP !== null ? row.rataTP : "";
+      record["Rata-rata TP"] =
+        row.rataTP !== null ? Number(row.rataTP.toFixed(1)) : "";
+      record["Nilai STS"] = row.stsValue !== null ? row.stsValue : "";
       record["Nilai SAS"] = row.sasValue !== null ? row.sasValue : "";
       record["Nilai Akhir"] = row.nilaiAkhir !== null ? row.nilaiAkhir : "";
       record["Deskripsi Tertinggi"] = row.deskripsiTertinggi;
@@ -689,9 +878,17 @@ export default function InputNilaiPage() {
     [editingStudent, computedRows],
   );
 
+  // Sinkronkan preview di modal saat toggle cepat status TP diklik
+  useEffect(() => {
+    if (activeModalRow && !activeModalRow.draft.deskripsiManual) {
+      setModalTertinggi(activeModalRow.autoDesc.deskripsiTertinggi);
+      setModalTerendah(activeModalRow.autoDesc.deskripsiTerendah);
+    }
+  }, [activeModalRow]);
+
   return (
     <ProtectedRoute allowedRoles={["guru"]}>
-      <DashboardLayout title="Input Nilai & Deskripsi Otomatis">
+      <DashboardLayout title="Input Nilai & Ketercapaian TP">
         {notice && (
           <div
             className={`mb-5 rounded-xl p-3.5 border flex items-start justify-between gap-2 text-sm ${
@@ -862,44 +1059,74 @@ export default function InputNilaiPage() {
                 </div>
               </div>
 
-              {/* Pengaturan Bobot Nilai Akhir */}
-              <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {/* Bobot Nilai Akhir: 2 Input Manual (STS & SAS), TP Otomatis Sisa */}
+              <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
                     <SlidersHorizontal className="w-3.5 h-3.5 text-blue-700" />
                     Bobot Nilai Akhir:
                   </span>
+
                   <label className="inline-flex items-center gap-1.5">
-                    <span>Rata TP</span>
+                    <span>STS</span>
                     <input
                       type="number"
                       min={0}
                       max={100}
-                      value={bobotTP}
+                      value={bobotSTS}
                       onWheel={(e) => e.currentTarget.blur()}
                       onChange={(e) =>
-                        handleWeightChange(Number(e.target.value) || 0)
+                        handleSTSWeightChange(Number(e.target.value))
                       }
                       className="w-16 px-2 py-1 rounded-lg border border-slate-300 bg-white text-center text-xs font-semibold text-slate-900"
                     />
                     <span>%</span>
                   </label>
+
                   <span className="text-slate-400">+</span>
-                  <span className="font-semibold">
-                    SAS <span className="text-blue-700">{bobotSAS}%</span>
+
+                  <label className="inline-flex items-center gap-1.5">
+                    <span>SAS</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={bobotSAS}
+                      onWheel={(e) => e.currentTarget.blur()}
+                      onChange={(e) =>
+                        handleSASWeightChange(Number(e.target.value))
+                      }
+                      className="w-16 px-2 py-1 rounded-lg border border-slate-300 bg-white text-center text-xs font-semibold text-slate-900"
+                    />
+                    <span>%</span>
+                  </label>
+
+                  <span className="text-slate-400">+</span>
+
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold ${
+                      bobotTP > 0
+                        ? "bg-blue-50 text-blue-800 border border-blue-200"
+                        : "bg-slate-100 text-slate-500 border border-slate-200"
+                    }`}
+                  >
+                    <span>TP (otomatis sisa):</span>
+                    <span className="font-bold">{bobotTP}%</span>
                   </span>
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
                   {WEIGHT_PRESETS.map((preset) => {
                     const active =
-                      bobotTP === preset.bobotTP &&
+                      bobotSTS === preset.bobotSTS &&
                       bobotSAS === preset.bobotSAS;
                     return (
                       <button
                         key={preset.label}
                         type="button"
-                        onClick={() => handleWeightChange(preset.bobotTP)}
+                        onClick={() =>
+                          applyPreset(preset.bobotSTS, preset.bobotSAS)
+                        }
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
                           active
                             ? "bg-blue-700 border-blue-700 text-white"
@@ -914,7 +1141,6 @@ export default function InputNilaiPage() {
               </div>
             </div>
 
-            {/* Notifikasi jika belum ada TP */}
             {!loadingTable && selectedSubjectId && tps.length === 0 && (
               <div className="mb-5 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-800 text-sm">
                 <div className="flex items-start gap-2.5">
@@ -923,8 +1149,8 @@ export default function InputNilaiPage() {
                     Belum ada <strong>Tujuan Pembelajaran (TP)</strong> untuk{" "}
                     <strong>{selectedSubject?.namaMapel}</strong> Kelas{" "}
                     {selectedClass?.tingkat} Semester {settings.semester}. Anda
-                    tetap bisa menginput nilai SAS, atau tambahkan TP terlebih
-                    dahulu agar deskripsi capaian otomatis tersusun.
+                    tetap bisa mengisi nilai STS & SAS, atau tambahkan TP agar
+                    tombol ketercapaian muncul.
                   </span>
                 </div>
                 <Link
@@ -939,6 +1165,20 @@ export default function InputNilaiPage() {
 
             {/* Tabel Input Nilai */}
             <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+              {tps.length > 0 && (
+                <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                  <span>
+                    Pilihan ketercapaian TP:{" "}
+                    <strong className="text-emerald-700">✓ Tercapai</strong> •{" "}
+                    <strong className="text-rose-600">✕ Belum</strong> (klik
+                    ulang tombol aktif untuk mengosongkan).
+                  </span>
+                  <span className="text-slate-500">
+                    Ikon mata membuka pratinjau deskripsi rapor otomatis.
+                  </span>
+                </div>
+              )}
+
               {loadingTable ? (
                 <div className="p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
                   <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
@@ -962,31 +1202,34 @@ export default function InputNilaiPage() {
                         <th className="px-3 py-3 font-semibold text-center sticky left-0 z-10 bg-slate-50 border-r border-slate-200 w-11">
                           No
                         </th>
-                        <th className="px-3 py-3 font-semibold sticky left-11 z-10 bg-slate-50 border-r border-slate-200 min-w-[190px]">
+                        <th className="px-3 py-3 font-semibold sticky left-11 z-10 bg-slate-50 border-r border-slate-200 min-w-[185px]">
                           Nama Siswa
                         </th>
                         {tps.map((tp) => (
                           <th
                             key={tp.id}
                             title={tp.deskripsiTP}
-                            className="px-2 py-3 font-semibold text-center min-w-[82px] cursor-help"
+                            className="px-1.5 py-3 font-semibold text-center min-w-[74px] cursor-help"
                           >
                             <span className="inline-block bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-mono text-[11px]">
                               {tp.kodeTP}
                             </span>
                           </th>
                         ))}
-                        <th className="px-2.5 py-3 font-semibold text-center min-w-[78px] bg-slate-100/80">
+                        <th className="px-2 py-3 font-semibold text-center min-w-[72px] bg-slate-100/80">
                           Rata TP
                         </th>
-                        <th className="px-2 py-3 font-semibold text-center min-w-[82px]">
+                        <th className="px-1.5 py-3 font-semibold text-center min-w-[76px]">
+                          STS
+                        </th>
+                        <th className="px-1.5 py-3 font-semibold text-center min-w-[76px]">
                           SAS
                         </th>
-                        <th className="px-2.5 py-3 font-semibold text-center min-w-[72px] bg-blue-50/70 text-blue-800">
+                        <th className="px-2 py-3 font-semibold text-center min-w-[68px] bg-blue-50/70 text-blue-800">
                           NA
                         </th>
-                        <th className="px-3 py-3 font-semibold min-w-[290px]">
-                          Deskripsi Capaian Kompetensi
+                        <th className="px-3 py-3 font-semibold min-w-[235px]">
+                          Ketercapaian TP
                         </th>
                       </tr>
                     </thead>
@@ -997,10 +1240,10 @@ export default function InputNilaiPage() {
                           key={row.student.id}
                           className="hover:bg-slate-50/60"
                         >
-                          <td className="px-3 py-2.5 text-center text-xs text-slate-500 sticky left-0 z-10 bg-white border-r border-slate-200 align-top">
+                          <td className="px-3 py-2 text-center text-xs text-slate-500 sticky left-0 z-10 bg-white border-r border-slate-200 align-middle">
                             {index + 1}
                           </td>
-                          <td className="px-3 py-2.5 sticky left-11 z-10 bg-white border-r border-slate-200 align-top">
+                          <td className="px-3 py-2 sticky left-11 z-10 bg-white border-r border-slate-200 align-middle">
                             <p className="font-semibold text-slate-800 text-xs sm:text-sm leading-snug">
                               {row.student.namaLengkap}
                             </p>
@@ -1014,7 +1257,7 @@ export default function InputNilaiPage() {
                             return (
                               <td
                                 key={tp.id}
-                                className="px-1.5 py-2 text-center align-top"
+                                className="px-1.5 py-2 text-center align-middle"
                               >
                                 <input
                                   type="number"
@@ -1041,11 +1284,31 @@ export default function InputNilaiPage() {
                             );
                           })}
 
-                          <td className="px-2 py-2.5 text-center text-xs font-semibold text-slate-700 bg-slate-50/70 align-top">
+                          <td className="px-2 py-2 text-center text-xs font-semibold text-slate-700 bg-slate-50/70 align-middle">
                             {row.rataTP !== null ? row.rataTP.toFixed(1) : "-"}
                           </td>
 
-                          <td className="px-1.5 py-2 text-center align-top">
+                          <td className="px-1.5 py-2 text-center align-middle">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="any"
+                              placeholder="-"
+                              value={row.draft.stsInput}
+                              onWheel={(e) => e.currentTarget.blur()}
+                              onChange={(e) =>
+                                updateSTSInput(row.student.id, e.target.value)
+                              }
+                              className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-xs font-semibold focus:outline-none focus:ring-2 ${
+                                row.stsInvalid
+                                  ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
+                                  : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
+                              }`}
+                            />
+                          </td>
+
+                          <td className="px-1.5 py-2 text-center align-middle">
                             <input
                               type="number"
                               min={0}
@@ -1065,7 +1328,7 @@ export default function InputNilaiPage() {
                             />
                           </td>
 
-                          <td className="px-2 py-2.5 text-center bg-blue-50/40 align-top">
+                          <td className="px-2 py-2 text-center bg-blue-50/40 align-middle">
                             {row.nilaiAkhir !== null ? (
                               <span
                                 className={`inline-block min-w-[38px] px-2 py-1 rounded-lg text-xs font-bold ${
@@ -1081,40 +1344,82 @@ export default function InputNilaiPage() {
                             )}
                           </td>
 
-                          <td className="px-3 py-2 align-top">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="text-[11px] leading-relaxed space-y-1 flex-1">
-                                {row.draft.deskripsiManual && (
-                                  <span className="inline-block text-[10px] font-semibold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded mb-0.5">
-                                    Manual
-                                  </span>
-                                )}
-                                {row.deskripsiTertinggi ? (
-                                  <p className="text-emerald-800">
-                                    {row.deskripsiTertinggi}
-                                  </p>
-                                ) : null}
-                                {row.deskripsiTerendah ? (
-                                  <p className="text-amber-800">
-                                    {row.deskripsiTerendah}
-                                  </p>
-                                ) : null}
-                                {!row.deskripsiTertinggi &&
-                                  !row.deskripsiTerendah && (
-                                    <p className="text-slate-400 italic">
-                                      Isi skor TP untuk menyusun deskripsi
-                                      otomatis.
-                                    </p>
+                          {/* Tombol Ringkas Ketercapaian TP: Tercapai (✓) / Belum (✕) */}
+                          <td className="px-3 py-2 align-middle">
+                            <div className="flex items-center justify-between gap-2">
+                              {tps.length === 0 ? (
+                                <span className="text-[11px] text-slate-400 italic">
+                                  Belum ada TP
+                                </span>
+                              ) : (
+                                <div className="flex flex-wrap gap-1 flex-1">
+                                  {tps.map((tp) => {
+                                    const st = row.draft.tpStatus[tp.id];
+                                    return (
+                                      <div
+                                        key={tp.id}
+                                        className="inline-flex items-center rounded-md border border-slate-200 overflow-hidden bg-white"
+                                      >
+                                        <span
+                                          title={tp.deskripsiTP}
+                                          className="px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 bg-slate-50 border-r border-slate-200 cursor-help"
+                                        >
+                                          {tp.kodeTP}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          title={`${tp.kodeTP}: Tercapai`}
+                                          onClick={() =>
+                                            toggleTPStatus(
+                                              row.student.id,
+                                              tp.id,
+                                              true,
+                                            )
+                                          }
+                                          className={`px-1.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                                            st === true
+                                              ? "bg-emerald-600 text-white"
+                                              : "text-slate-400 hover:bg-emerald-50 hover:text-emerald-700"
+                                          }`}
+                                        >
+                                          ✓
+                                        </button>
+                                        <button
+                                          type="button"
+                                          title={`${tp.kodeTP}: Belum Tercapai`}
+                                          onClick={() =>
+                                            toggleTPStatus(
+                                              row.student.id,
+                                              tp.id,
+                                              false,
+                                            )
+                                          }
+                                          className={`px-1.5 py-0.5 text-[10px] font-bold border-l border-slate-200 transition cursor-pointer ${
+                                            st === false
+                                              ? "bg-rose-500 text-white"
+                                              : "text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                          }`}
+                                        >
+                                          ✕
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                  {row.draft.deskripsiManual && (
+                                    <span className="text-[10px] font-semibold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded self-center">
+                                      Manual
+                                    </span>
                                   )}
-                              </div>
+                                </div>
+                              )}
 
                               <button
                                 type="button"
                                 onClick={() => openDescModal(row)}
-                                title="Edit Deskripsi Manual / Reset Otomatis"
+                                title="Pratinjau / Edit Deskripsi Rapor"
                                 className="p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700 rounded-lg transition shrink-0 cursor-pointer"
                               >
-                                <Pencil className="w-3.5 h-3.5" />
+                                <Eye className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </td>
@@ -1126,7 +1431,6 @@ export default function InputNilaiPage() {
               )}
             </div>
 
-            {/* Keterangan Lengkap TP di Bawah Tabel */}
             {tps.length > 0 && (
               <div className="mt-5 bg-white rounded-2xl border border-slate-200 p-5">
                 <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3 flex items-center gap-2">
@@ -1150,14 +1454,14 @@ export default function InputNilaiPage() {
           </>
         )}
 
-        {/* Modal Edit Deskripsi Manual */}
+        {/* Modal Pratinjau & Pengaturan Cepat Ketercapaian / Deskripsi Rapor */}
         {editingStudent && activeModalRow && (
           <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
                 <div>
                   <h3 className="font-bold text-slate-800 text-sm">
-                    Edit Deskripsi Capaian Kompetensi
+                    Ketercapaian & Deskripsi Rapor
                   </h3>
                   <p className="text-xs text-slate-500">
                     {editingStudent.namaLengkap}
@@ -1172,31 +1476,128 @@ export default function InputNilaiPage() {
                 </button>
               </div>
 
-              <div className="p-6 space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-emerald-800 mb-1">
-                    Capaian Tertinggi
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={modalTertinggi}
-                    onChange={(e) => setModalTertinggi(e.target.value)}
-                    placeholder="Contoh: Menunjukkan penguasaan yang baik dalam..."
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
+              <div className="p-6 overflow-y-auto space-y-5">
+                {tps.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                        Pilih Ketercapaian per TP
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAllTPStatusForStudent(editingStudent.id, true)
+                          }
+                          className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>Semua Tercapai</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAllTPStatusForStudent(editingStudent.id, false)
+                          }
+                          className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                        >
+                          Semua Belum
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAllTPStatusForStudent(editingStudent.id, null)
+                          }
+                          className="text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer"
+                        >
+                          Kosongkan
+                        </button>
+                      </div>
+                    </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-amber-800 mb-1">
-                    Capaian yang Perlu Pendampingan / Peningkatan
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={modalTerendah}
-                    onChange={(e) => setModalTerendah(e.target.value)}
-                    placeholder="Contoh: Perlu bimbingan dan pendampingan dalam..."
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
+                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
+                      {tps.map((tp) => {
+                        const st = activeModalRow.draft.tpStatus[tp.id];
+                        return (
+                          <div
+                            key={tp.id}
+                            className="p-2.5 flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="flex items-start gap-2 flex-1">
+                              <span className="font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded shrink-0">
+                                {tp.kodeTP}
+                              </span>
+                              <span className="text-slate-700 leading-snug">
+                                {tp.deskripsiTP}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  toggleTPStatus(editingStudent.id, tp.id, true)
+                                }
+                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                  st === true
+                                    ? "bg-emerald-600 border-emerald-600 text-white"
+                                    : "bg-white border-slate-300 text-slate-600 hover:bg-emerald-50"
+                                }`}
+                              >
+                                Tercapai
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  toggleTPStatus(
+                                    editingStudent.id,
+                                    tp.id,
+                                    false,
+                                  )
+                                }
+                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                  st === false
+                                    ? "bg-rose-500 border-rose-500 text-white"
+                                    : "bg-white border-slate-300 text-slate-600 hover:bg-rose-50"
+                                }`}
+                              >
+                                Belum
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-3 pt-2 border-t border-slate-100">
+                  <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Teks Deskripsi yang Dicetak di Rapor
+                  </p>
+                  <div>
+                    <label className="block text-xs font-medium text-emerald-800 mb-1">
+                      Capaian Tercapai / Tertinggi
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={modalTertinggi}
+                      onChange={(e) => setModalTertinggi(e.target.value)}
+                      placeholder="Akan terisi otomatis saat memilih Tercapai..."
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-rose-700 mb-1">
+                      Capaian yang Perlu Pendampingan
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={modalTerendah}
+                      onChange={(e) => setModalTerendah(e.target.value)}
+                      placeholder="Akan terisi otomatis saat memilih Belum..."
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
@@ -1215,14 +1616,14 @@ export default function InputNilaiPage() {
                       onClick={() => setEditingStudent(null)}
                       className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
                     >
-                      Batal
+                      Tutup
                     </button>
                     <button
                       type="button"
                       onClick={handleSaveManualDesc}
                       className="bg-blue-700 hover:bg-blue-800 text-white font-semibold px-4 py-2 rounded-xl text-sm cursor-pointer"
                     >
-                      Terapkan Manual
+                      Simpan Teks Manual
                     </button>
                   </div>
                 </div>

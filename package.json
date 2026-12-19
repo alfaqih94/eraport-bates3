@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "exceljs": "^4.4.0",
     "firebase": "^13.5.1",
     "firebase-admin": "^14.7.0",
     "lucide-react": "^1.94.0",

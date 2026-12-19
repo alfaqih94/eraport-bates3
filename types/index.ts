@@ -106,6 +106,9 @@ export interface GradeData {
   deskripsiManual: boolean;
   updatedBy?: string;
   updatedAt?: string;
+  nilaiSTS?: number | null;
+  bobotSTS?: number;
+  tpStatus?: Record<string, boolean | null>;
 }
 
 export type ExtracurricularPredikat =
