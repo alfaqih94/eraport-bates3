@@ -19,6 +19,11 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
 import { cleanTPText, sortTPs } from "@/lib/grades";
 import {
+  getAllowedClassesForTeacher,
+  getAllowedSubjectsForTeacher,
+  sortSubjects,
+} from "@/lib/teaching";
+import {
   ClassData,
   LearningObjective,
   SchoolSettings,
@@ -36,6 +41,7 @@ import {
   BookOpen,
   Sparkles,
   ArrowRight,
+  Lock,
 } from "lucide-react";
 
 function getFaseLabel(tingkat: number): string {
@@ -48,6 +54,7 @@ export default function TujuanPembelajaranPage() {
   const { profile } = useAuth();
 
   const [settings, setSettings] = useState<SchoolSettings | null>(null);
+  const [classes, setClasses] = useState<ClassData[]>([]);
   const [subjects, setSubjects] = useState<SubjectData[]>([]);
   const [initLoading, setInitLoading] = useState(true);
 
@@ -71,7 +78,6 @@ export default function TujuanPembelajaranPage() {
     text: string;
   } | null>(null);
 
-  // Muat profil sekolah, daftar mapel, dan default tingkat dari kelas perwalian
   useEffect(() => {
     async function init() {
       try {
@@ -81,39 +87,25 @@ export default function TujuanPembelajaranPage() {
           getDocs(collection(db, "classes")),
         ]);
 
-        let activeSem: Semester = "Ganjil";
         if (settingsSnap.exists()) {
           const s = settingsSnap.data() as SchoolSettings;
           setSettings(s);
-          activeSem = s.semester || "Ganjil";
-          setSemester(activeSem);
+          setSemester(s.semester || "Ganjil");
         }
 
-        const subjectList: SubjectData[] = subjectsSnap.docs.map((d) => ({
-          ...(d.data() as Omit<SubjectData, "id">),
+        const classList: ClassData[] = classesSnap.docs.map((d) => ({
+          ...(d.data() as Omit<ClassData, "id">),
           id: d.id,
         }));
-        subjectList.sort((a, b) => a.urutan - b.urutan);
-        setSubjects(subjectList);
+        setClasses(classList);
 
-        let defaultTingkat = 1;
-        if (profile?.waliKelasId) {
-          const cls = classesSnap.docs.find(
-            (d) => d.id === profile.waliKelasId,
-          );
-          if (cls) {
-            const clsData = cls.data() as ClassData;
-            defaultTingkat = clsData.tingkat || 1;
-          }
-        }
-        setTingkat(defaultTingkat);
-
-        const available = subjectList.filter((m) =>
-          (m.tingkatList || []).includes(defaultTingkat),
+        const subjectList: SubjectData[] = sortSubjects(
+          subjectsSnap.docs.map((d) => ({
+            ...(d.data() as Omit<SubjectData, "id">),
+            id: d.id,
+          })),
         );
-        if (available.length > 0) {
-          setSubjectId(available[0].id);
-        }
+        setSubjects(subjectList);
       } catch (err) {
         console.error(err);
         setNotice({
@@ -126,12 +118,55 @@ export default function TujuanPembelajaranPage() {
     }
 
     init();
-  }, [profile?.waliKelasId]);
+  }, []);
 
-  const availableSubjects = useMemo(
-    () => subjects.filter((m) => (m.tingkatList || []).includes(tingkat)),
-    [subjects, tingkat],
+  // Kelas yang diampu guru sesuai penugasan Admin
+  const allowedClasses = useMemo(
+    () => getAllowedClassesForTeacher(profile, classes),
+    [profile, classes],
   );
+
+  // Tingkat unik yang diampu (mis. Guru Kelas 4 -> [4], Guru Agama 1-6 -> [1,2,3,4,5,6])
+  const allowedTingkatList = useMemo(() => {
+    const unique = Array.from(new Set(allowedClasses.map((c) => c.tingkat)));
+    return unique.sort((a, b) => a - b);
+  }, [allowedClasses]);
+
+  // Sinkronkan tingkat terpilih agar selalu berada di dalam penugasan guru
+  useEffect(() => {
+    if (initLoading || allowedTingkatList.length === 0) return;
+    if (!allowedTingkatList.includes(tingkat)) {
+      const ownClass = profile?.waliKelasId
+        ? allowedClasses.find((c) => c.id === profile.waliKelasId)
+        : null;
+      setTingkat(ownClass ? ownClass.tingkat : allowedTingkatList[0]);
+    }
+  }, [
+    initLoading,
+    allowedTingkatList,
+    tingkat,
+    allowedClasses,
+    profile?.waliKelasId,
+  ]);
+
+  // Gabungkan mapel yang diizinkan pada seluruh kelas di tingkat terpilih
+  const availableSubjects = useMemo(() => {
+    const classesInTingkat = allowedClasses.filter(
+      (c) => c.tingkat === tingkat,
+    );
+    const allowedSubjIds = new Set<string>();
+    for (const cls of classesInTingkat) {
+      for (const subj of getAllowedSubjectsForTeacher(
+        profile,
+        cls.id,
+        subjects,
+        classes,
+      )) {
+        allowedSubjIds.add(subj.id);
+      }
+    }
+    return sortSubjects(subjects.filter((s) => allowedSubjIds.has(s.id)));
+  }, [allowedClasses, tingkat, profile, subjects, classes]);
 
   // Pastikan subjectId selalu valid saat tingkat berubah
   useEffect(() => {
@@ -146,8 +181,15 @@ export default function TujuanPembelajaranPage() {
     }
   }, [availableSubjects, subjectId, initLoading]);
 
+  const isSelectionAllowed = useMemo(
+    () =>
+      allowedTingkatList.includes(tingkat) &&
+      availableSubjects.some((m) => m.id === subjectId),
+    [allowedTingkatList, tingkat, availableSubjects, subjectId],
+  );
+
   const fetchTPs = useCallback(async () => {
-    if (!subjectId) {
+    if (!subjectId || !isSelectionAllowed) {
       setTps([]);
       return;
     }
@@ -174,7 +216,7 @@ export default function TujuanPembelajaranPage() {
     } finally {
       setLoadingTP(false);
     }
-  }, [subjectId, tingkat, semester]);
+  }, [subjectId, tingkat, semester, isSelectionAllowed]);
 
   useEffect(() => {
     if (!initLoading) {
@@ -200,10 +242,10 @@ export default function TujuanPembelajaranPage() {
   };
 
   const openCreateModal = () => {
-    if (!subjectId) {
+    if (!isSelectionAllowed) {
       setNotice({
         type: "error",
-        text: "Pilih mata pelajaran terlebih dahulu.",
+        text: "Anda tidak memiliki penugasan mengajar untuk kombinasi kelas dan mata pelajaran ini.",
       });
       return;
     }
@@ -226,6 +268,13 @@ export default function TujuanPembelajaranPage() {
     e.preventDefault();
     setModalError(null);
     setNotice(null);
+
+    if (!isSelectionAllowed) {
+      setModalError(
+        "Anda tidak memiliki penugasan mengajar untuk kelas dan mata pelajaran ini.",
+      );
+      return;
+    }
 
     const cleanKode = kodeTP.trim().toUpperCase();
     const cleanDesc = deskripsiTP.trim();
@@ -283,6 +332,7 @@ export default function TujuanPembelajaranPage() {
   };
 
   const handleDelete = async (tp: LearningObjective) => {
+    if (!isSelectionAllowed) return;
     const ok = window.confirm(
       `Hapus ${tp.kodeTP}?\n\nCatatan: Jika TP ini sudah pernah diberi nilai pada menu Input Nilai, skornya tidak lagi dihitung ke rata-rata TP.`,
     );
@@ -354,6 +404,18 @@ export default function TujuanPembelajaranPage() {
               </p>
             </div>
           </div>
+        ) : allowedClasses.length === 0 ? (
+          <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center text-slate-900">
+            <Lock className="mx-auto mb-3 h-10 w-10 text-amber-600" />
+            <h2 className="text-lg font-bold">
+              Penugasan Mengajar Belum Diatur
+            </h2>
+            <p className="mt-2 text-sm text-slate-700">
+              Admin/Operator belum mengatur kelas dan mata pelajaran yang Anda
+              ampu. Silakan hubungi operator sekolah untuk melengkapi pengaturan
+              di menu <strong>Data Guru</strong>.
+            </p>
+          </div>
         ) : (
           <>
             {/* Filter Tingkat, Semester, dan Mapel */}
@@ -368,7 +430,7 @@ export default function TujuanPembelajaranPage() {
                     onChange={(e) => setTingkat(Number(e.target.value))}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    {[1, 2, 3, 4, 5, 6].map((t) => (
+                    {allowedTingkatList.map((t) => (
                       <option key={t} value={t}>
                         Kelas {t} ({getFaseLabel(t)})
                       </option>
@@ -402,7 +464,7 @@ export default function TujuanPembelajaranPage() {
                   >
                     {availableSubjects.length === 0 ? (
                       <option value="">
-                        Tidak ada mapel untuk Kelas {tingkat}
+                        Tidak ada mapel yang diampu di Kelas {tingkat}
                       </option>
                     ) : (
                       availableSubjects.map((m) => (
@@ -417,7 +479,7 @@ export default function TujuanPembelajaranPage() {
                 <div className="md:col-span-2">
                   <button
                     onClick={openCreateModal}
-                    disabled={!subjectId}
+                    disabled={!isSelectionAllowed}
                     className="w-full bg-blue-700 hover:bg-blue-800 disabled:bg-slate-300 text-white font-semibold px-4 py-2.5 rounded-xl text-sm flex items-center justify-center gap-1.5 transition cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
@@ -432,8 +494,8 @@ export default function TujuanPembelajaranPage() {
                   <strong className="text-slate-700">
                     TA {settings.tahunAjaran} • Semester {settings.semester}
                   </strong>
-                  . TP yang dibuat di sini otomatis dipakai oleh seluruh rombel
-                  Kelas {tingkat}.
+                  . Pilihan tingkat & mapel disesuaikan otomatis dengan
+                  penugasan mengajar Anda.
                 </p>
               )}
             </div>

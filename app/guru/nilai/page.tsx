@@ -24,6 +24,14 @@ import {
   sortTPs,
 } from "@/lib/grades";
 import {
+  canTeacherAccessClassSubject,
+  formatClassLabel,
+  getAllowedClassesForTeacher,
+  getAllowedSubjectsForTeacher,
+  sortClasses,
+  sortSubjects,
+} from "@/lib/teaching";
+import {
   ClassData,
   GradeData,
   LearningObjective,
@@ -44,6 +52,7 @@ import {
   ArrowRight,
   Info,
   BookOpen,
+  Lock,
 } from "lucide-react";
 
 interface RowDraft {
@@ -110,38 +119,21 @@ export default function InputNilaiPage() {
           setSettings(settingsSnap.data() as SchoolSettings);
         }
 
-        const classList: ClassData[] = classesSnap.docs.map((d) => ({
-          ...(d.data() as Omit<ClassData, "id">),
-          id: d.id,
-        }));
-        classList.sort((a, b) =>
-          a.tingkat !== b.tingkat
-            ? a.tingkat - b.tingkat
-            : a.namaKelas.localeCompare(b.namaKelas),
+        const classList: ClassData[] = sortClasses(
+          classesSnap.docs.map((d) => ({
+            ...(d.data() as Omit<ClassData, "id">),
+            id: d.id,
+          })),
         );
         setClasses(classList);
 
-        const subjectList: SubjectData[] = subjectsSnap.docs.map((d) => ({
-          ...(d.data() as Omit<SubjectData, "id">),
-          id: d.id,
-        }));
-        subjectList.sort((a, b) => a.urutan - b.urutan);
+        const subjectList: SubjectData[] = sortSubjects(
+          subjectsSnap.docs.map((d) => ({
+            ...(d.data() as Omit<SubjectData, "id">),
+            id: d.id,
+          })),
+        );
         setSubjects(subjectList);
-
-        if (classList.length > 0) {
-          const ownClass = profile?.waliKelasId
-            ? classList.find((c) => c.id === profile.waliKelasId)
-            : null;
-          const initialClass = ownClass || classList[0];
-          setSelectedClassId(initialClass.id);
-
-          const availSubjects = subjectList.filter((m) =>
-            (m.tingkatList || []).includes(initialClass.tingkat),
-          );
-          if (availSubjects.length > 0) {
-            setSelectedSubjectId(availSubjects[0].id);
-          }
-        }
       } catch (err) {
         console.error(err);
         setNotice({
@@ -154,28 +146,49 @@ export default function InputNilaiPage() {
     }
 
     init();
-  }, [profile?.waliKelasId]);
+  }, []);
 
-  const selectedClass = useMemo(
-    () => classes.find((c) => c.id === selectedClassId) || null,
-    [classes, selectedClassId],
+  // Filter kelas dan mapel sesuai penugasan mengajar guru
+  const allowedClasses = useMemo(
+    () => getAllowedClassesForTeacher(profile, classes),
+    [profile, classes],
   );
 
-  const availableSubjects = useMemo(() => {
-    if (!selectedClass) return [];
-    return subjects.filter((m) =>
-      (m.tingkatList || []).includes(selectedClass.tingkat),
-    );
-  }, [subjects, selectedClass]);
+  // Sinkronkan selectedClassId agar selalu berada di dalam allowedClasses
+  useEffect(() => {
+    if (initLoading) return;
+    if (allowedClasses.length === 0) {
+      setSelectedClassId("");
+      return;
+    }
+    const stillValid = allowedClasses.some((c) => c.id === selectedClassId);
+    if (!stillValid) {
+      const ownClass = profile?.waliKelasId
+        ? allowedClasses.find((c) => c.id === profile.waliKelasId)
+        : null;
+      setSelectedClassId((ownClass || allowedClasses[0]).id);
+    }
+  }, [initLoading, allowedClasses, selectedClassId, profile?.waliKelasId]);
+
+  const selectedClass = useMemo(
+    () => allowedClasses.find((c) => c.id === selectedClassId) || null,
+    [allowedClasses, selectedClassId],
+  );
+
+  const availableSubjects = useMemo(
+    () =>
+      getAllowedSubjectsForTeacher(profile, selectedClassId, subjects, classes),
+    [profile, selectedClassId, subjects, classes],
+  );
 
   const selectedSubject = useMemo(
-    () => subjects.find((s) => s.id === selectedSubjectId) || null,
-    [subjects, selectedSubjectId],
+    () => availableSubjects.find((s) => s.id === selectedSubjectId) || null,
+    [availableSubjects, selectedSubjectId],
   );
 
   // Pastikan selectedSubjectId valid ketika kelas berubah
   useEffect(() => {
-    if (initLoading || !selectedClass) return;
+    if (initLoading || !selectedClassId) return;
     if (availableSubjects.length === 0) {
       setSelectedSubjectId("");
       return;
@@ -184,7 +197,7 @@ export default function InputNilaiPage() {
     if (!valid) {
       setSelectedSubjectId(availableSubjects[0].id);
     }
-  }, [availableSubjects, selectedSubjectId, selectedClass, initLoading]);
+  }, [availableSubjects, selectedSubjectId, selectedClassId, initLoading]);
 
   // Muat siswa, TP, dan nilai tersimpan
   const loadGradeTable = useCallback(async () => {
@@ -192,7 +205,12 @@ export default function InputNilaiPage() {
       !selectedClass ||
       !selectedSubjectId ||
       !settings?.tahunAjaran ||
-      !settings?.semester
+      !settings?.semester ||
+      !canTeacherAccessClassSubject(
+        profile,
+        selectedClass.id,
+        selectedSubjectId,
+      )
     ) {
       setStudents([]);
       setTps([]);
@@ -309,7 +327,7 @@ export default function InputNilaiPage() {
     } finally {
       setLoadingTable(false);
     }
-  }, [selectedClass, selectedSubjectId, settings]);
+  }, [selectedClass, selectedSubjectId, settings, profile]);
 
   useEffect(() => {
     if (!initLoading) {
@@ -515,6 +533,20 @@ export default function InputNilaiPage() {
     if (!selectedClass || !selectedSubject || !settings) return;
     setNotice(null);
 
+    if (
+      !canTeacherAccessClassSubject(
+        profile,
+        selectedClass.id,
+        selectedSubject.id,
+      )
+    ) {
+      setNotice({
+        type: "error",
+        text: "Anda tidak memiliki penugasan mengajar untuk kelas dan mata pelajaran ini.",
+      });
+      return;
+    }
+
     if (invalidCellCount > 0) {
       setNotice({
         type: "error",
@@ -594,7 +626,7 @@ export default function InputNilaiPage() {
       setIsDirty(false);
       setNotice({
         type: "success",
-        text: `Berhasil menyimpan nilai ${docsToWrite.length} siswa untuk ${selectedSubject.namaMapel} kelas ${selectedClass.namaKelas}.`,
+        text: `Berhasil menyimpan nilai ${docsToWrite.length} siswa untuk ${selectedSubject.namaMapel} ${formatClassLabel(selectedClass.namaKelas)}.`,
       });
     } catch (err) {
       console.error(err);
@@ -644,7 +676,8 @@ export default function InputNilaiPage() {
     XLSX.utils.book_append_sheet(wb, ws, "Rekap Nilai");
 
     const taSafe = settings.tahunAjaran.replace(/[\/\s]+/g, "-");
-    const fileName = `Nilai_${selectedClass.namaKelas}_${selectedSubject.kodeMapel}_${taSafe}_${settings.semester}.xlsx`;
+    const classSafe = selectedClass.namaKelas.replace(/[\/\s]+/g, "-");
+    const fileName = `Nilai_${classSafe}_${selectedSubject.kodeMapel}_${taSafe}_${settings.semester}.xlsx`;
     XLSX.writeFile(wb, fileName);
   };
 
@@ -717,6 +750,18 @@ export default function InputNilaiPage() {
               </p>
             </div>
           </div>
+        ) : allowedClasses.length === 0 ? (
+          <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center text-slate-900">
+            <Lock className="mx-auto mb-3 h-10 w-10 text-amber-600" />
+            <h2 className="text-lg font-bold">
+              Penugasan Mengajar Belum Diatur
+            </h2>
+            <p className="mt-2 text-sm text-slate-700">
+              Admin/Operator belum mengatur kelas dan mata pelajaran yang Anda
+              ampu. Silakan hubungi operator sekolah untuk melengkapi pengaturan
+              di menu <strong>Data Guru</strong>.
+            </p>
+          </div>
         ) : (
           <>
             {/* Panel Filter Kelas, Mapel & Bobot */}
@@ -750,10 +795,10 @@ export default function InputNilaiPage() {
                     onChange={(e) => handleSelectClass(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    {classes.map((c) => (
+                    {allowedClasses.map((c) => (
                       <option key={c.id} value={c.id}>
-                        Kelas {c.namaKelas} (Fase {c.fase})
-                        {c.id === profile?.waliKelasId
+                        {formatClassLabel(c.namaKelas)} (Fase {c.fase})
+                        {c.waliKelasId === profile?.uid
                           ? " — Wali Kelas Anda"
                           : ""}
                       </option>
@@ -772,7 +817,9 @@ export default function InputNilaiPage() {
                     disabled={availableSubjects.length === 0}
                   >
                     {availableSubjects.length === 0 ? (
-                      <option value="">Tidak ada mapel untuk kelas ini</option>
+                      <option value="">
+                        Tidak ada mapel yang diampu di kelas ini
+                      </option>
                     ) : (
                       availableSubjects.map((m) => (
                         <option key={m.id} value={m.id}>
@@ -899,8 +946,13 @@ export default function InputNilaiPage() {
                 </div>
               ) : students.length === 0 ? (
                 <div className="p-12 text-center text-sm text-slate-500">
-                  Belum ada siswa terdaftar di kelas{" "}
-                  <strong>{selectedClass?.namaKelas}</strong>.
+                  Belum ada siswa terdaftar di{" "}
+                  <strong>
+                    {selectedClass
+                      ? formatClassLabel(selectedClass.namaKelas)
+                      : "-"}
+                  </strong>
+                  .
                 </div>
               ) : (
                 <div className="overflow-x-auto">

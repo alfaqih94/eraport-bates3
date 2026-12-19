@@ -1,5 +1,12 @@
 export type UserRole = "admin" | "guru";
 
+export type TeacherType = "guru_kelas" | "guru_mapel" | "keduanya";
+
+export interface TeachingAssignment {
+  classId: string;
+  subjectIds: string[];
+}
+
 export interface UserProfile {
   uid: string;
   nama: string;
@@ -8,6 +15,10 @@ export interface UserProfile {
   role: UserRole;
   waliKelasId?: string | null;
   aktif: boolean;
+  teacherType?: TeacherType;
+  teachingAssignments?: TeachingAssignment[];
+  assignedClassIds?: string[];
+  assignedSubjectIds?: string[];
 }
 
 export type Semester = "Ganjil" | "Genap";

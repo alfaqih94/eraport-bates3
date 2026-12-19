@@ -18,7 +18,15 @@ import { auth, db, getSecondaryAuth } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
-import { ClassData, UserProfile, UserRole } from "@/types";
+import TeachingAssignmentModal from "@/components/TeachingAssignmentModal";
+import { ClassData, SubjectData, UserProfile, UserRole } from "@/types";
+import {
+  formatClassLabel,
+  getTeacherSummaryLabel,
+  getWaliKelasClasses,
+  sortClasses,
+  sortSubjects,
+} from "@/lib/teaching";
 import {
   Plus,
   Pencil,
@@ -31,17 +39,21 @@ import {
   UserCheck,
   UserX,
   Shield,
+  Settings2,
 } from "lucide-react";
 
 export default function GuruPage() {
   const { profile: currentAdmin } = useAuth();
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [classes, setClasses] = useState<ClassData[]>([]);
+  const [subjects, setSubjects] = useState<SubjectData[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
+  const [assignTeacher, setAssignTeacher] = useState<UserProfile | null>(null);
+
   const [nama, setNama] = useState("");
   const [nip, setNip] = useState("");
   const [email, setEmail] = useState("");
@@ -57,24 +69,35 @@ export default function GuruPage() {
 
   const fetchData = async () => {
     try {
-      const [usersSnap, classesSnap] = await Promise.all([
+      const [usersSnap, classesSnap, subjectsSnap] = await Promise.all([
         getDocs(collection(db, "users")),
         getDocs(collection(db, "classes")),
+        getDocs(collection(db, "subjects")),
       ]);
 
       const userList: UserProfile[] = usersSnap.docs.map((d) => ({
         ...(d.data() as Omit<UserProfile, "uid">),
         uid: d.id,
       }));
-      userList.sort((a, b) => a.nama.localeCompare(b.nama));
+      userList.sort((a, b) => a.nama.localeCompare(b.nama, "id"));
 
-      const classList: ClassData[] = classesSnap.docs.map((d) => ({
-        ...(d.data() as Omit<ClassData, "id">),
-        id: d.id,
-      }));
+      const classList: ClassData[] = sortClasses(
+        classesSnap.docs.map((d) => ({
+          ...(d.data() as Omit<ClassData, "id">),
+          id: d.id,
+        })),
+      );
+
+      const subjectList: SubjectData[] = sortSubjects(
+        subjectsSnap.docs.map((d) => ({
+          ...(d.data() as Omit<SubjectData, "id">),
+          id: d.id,
+        })),
+      );
 
       setUsers(userList);
       setClasses(classList);
+      setSubjects(subjectList);
     } catch (err) {
       console.error(err);
       setNotice({ type: "error", text: "Gagal memuat data pengguna." });
@@ -88,8 +111,6 @@ export default function GuruPage() {
     }
     init();
   }, []);
-
-  const classMap = new Map(classes.map((c) => [c.id, c.namaKelas]));
 
   const filteredUsers = users.filter((u) => {
     const q = search.toLowerCase();
@@ -137,7 +158,6 @@ export default function GuruPage() {
 
     try {
       if (editingUser) {
-        // Cegah admin mengunci akunnya sendiri
         const isSelf = editingUser.uid === currentAdmin?.uid;
         await updateDoc(doc(db, "users", editingUser.uid), {
           nama: nama.trim(),
@@ -159,7 +179,6 @@ export default function GuruPage() {
           return;
         }
 
-        // Gunakan Auth sekunder agar sesi Admin tidak ter-logout
         const secondaryAuth = getSecondaryAuth();
         const credential = await createUserWithEmailAndPassword(
           secondaryAuth,
@@ -178,6 +197,10 @@ export default function GuruPage() {
           role,
           waliKelasId: null,
           aktif,
+          ...(role === "guru" ? { teacherType: "guru_kelas" } : {}),
+          teachingAssignments: [],
+          assignedClassIds: [],
+          assignedSubjectIds: [],
         });
 
         setNotice({
@@ -283,7 +306,7 @@ export default function GuruPage() {
               placeholder="Cari nama, NIP, atau email..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <button
@@ -314,6 +337,7 @@ export default function GuruPage() {
                     <th className="px-4 py-3 font-semibold">Nama & NIP</th>
                     <th className="px-4 py-3 font-semibold">Email Login</th>
                     <th className="px-4 py-3 font-semibold">Role</th>
+                    <th className="px-4 py-3 font-semibold">Status Mengajar</th>
                     <th className="px-4 py-3 font-semibold">Wali Kelas</th>
                     <th className="px-4 py-3 font-semibold">Status</th>
                     <th className="px-4 py-3 font-semibold text-right">Aksi</th>
@@ -322,9 +346,12 @@ export default function GuruPage() {
                 <tbody className="divide-y divide-slate-100">
                   {filteredUsers.map((u) => {
                     const isSelf = u.uid === currentAdmin?.uid;
-                    const waliClassName = u.waliKelasId
-                      ? classMap.get(u.waliKelasId)
-                      : null;
+                    const waliClasses = getWaliKelasClasses(u.uid, classes);
+                    const teachingInfo = getTeacherSummaryLabel(
+                      u,
+                      classes,
+                      subjects,
+                    );
 
                     return (
                       <tr key={u.uid} className="hover:bg-slate-50/70">
@@ -356,11 +383,40 @@ export default function GuruPage() {
                             {u.role === "admin" ? "Admin" : "Guru"}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-slate-600">
-                          {waliClassName ? (
-                            <span className="bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-md text-xs font-medium">
-                              Kelas {waliClassName}
+                        <td className="px-4 py-3">
+                          {u.role === "admin" ? (
+                            <span className="text-xs text-slate-400">
+                              Operator / Cetak Semua Kelas
                             </span>
+                          ) : (
+                            <div>
+                              <span
+                                className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                  teachingInfo.isConfigured
+                                    ? "bg-blue-50 text-blue-700"
+                                    : "bg-amber-50 text-amber-700"
+                                }`}
+                              >
+                                {teachingInfo.typeLabel}
+                              </span>
+                              <p className="mt-0.5 text-xs text-slate-500">
+                                {teachingInfo.detailLabel}
+                              </p>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {waliClasses.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {waliClasses.map((cls) => (
+                                <span
+                                  key={cls.id}
+                                  className="bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-md text-xs font-medium"
+                                >
+                                  {formatClassLabel(cls.namaKelas)}
+                                </span>
+                              ))}
+                            </div>
                           ) : (
                             <span className="text-slate-400">-</span>
                           )}
@@ -378,7 +434,18 @@ export default function GuruPage() {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-1">
+                            {u.role === "guru" && (
+                              <button
+                                type="button"
+                                onClick={() => setAssignTeacher(u)}
+                                title="Atur Status & Penugasan Mengajar"
+                                className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
+                              >
+                                <Settings2 className="w-4 h-4" />
+                              </button>
+                            )}
                             <button
+                              type="button"
                               onClick={() => openEditModal(u)}
                               title="Edit Profil"
                               className="p-2 text-slate-600 hover:bg-blue-50 hover:text-blue-700 rounded-lg transition cursor-pointer"
@@ -386,6 +453,7 @@ export default function GuruPage() {
                               <Pencil className="w-4 h-4" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleResetPassword(u.email)}
                               title="Kirim Email Reset Password"
                               className="p-2 text-slate-600 hover:bg-amber-50 hover:text-amber-700 rounded-lg transition cursor-pointer"
@@ -394,6 +462,7 @@ export default function GuruPage() {
                             </button>
                             {!isSelf && (
                               <button
+                                type="button"
                                 onClick={() => handleToggleActive(u)}
                                 title={
                                   u.aktif === false
@@ -431,7 +500,7 @@ export default function GuruPage() {
           bisa login lagi namun riwayat nilai tetap utuh.
         </p>
 
-        {/* Modal Tambah / Edit */}
+        {/* Modal Tambah / Edit Profil */}
         {modalOpen && (
           <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
@@ -442,8 +511,9 @@ export default function GuruPage() {
                     : "Tambah Guru / Akun Baru"}
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setModalOpen(false)}
-                  className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+                  className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -466,7 +536,7 @@ export default function GuruPage() {
                     placeholder="Contoh: Siti Aminah, S.Pd."
                     value={nama}
                     onChange={(e) => setNama(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                     required
                   />
                 </div>
@@ -480,7 +550,7 @@ export default function GuruPage() {
                     placeholder="Isi - jika non-PNS"
                     value={nip}
                     onChange={(e) => setNip(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
 
@@ -494,7 +564,7 @@ export default function GuruPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     disabled={!!editingUser}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-500"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-500"
                     required
                   />
                 </div>
@@ -509,7 +579,7 @@ export default function GuruPage() {
                       placeholder="Minimal 6 karakter"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                       required
                       minLength={6}
                     />
@@ -525,7 +595,7 @@ export default function GuruPage() {
                       value={role}
                       disabled={editingUser?.uid === currentAdmin?.uid}
                       onChange={(e) => setRole(e.target.value as UserRole)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white disabled:bg-slate-100"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
                     >
                       <option value="guru">Guru</option>
                       <option value="admin">Admin</option>
@@ -539,7 +609,7 @@ export default function GuruPage() {
                       value={aktif ? "aktif" : "nonaktif"}
                       disabled={editingUser?.uid === currentAdmin?.uid}
                       onChange={(e) => setAktif(e.target.value === "aktif")}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white disabled:bg-slate-100"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
                     >
                       <option value="aktif">Aktif</option>
                       <option value="nonaktif">Nonaktif</option>
@@ -569,6 +639,21 @@ export default function GuruPage() {
               </form>
             </div>
           </div>
+        )}
+
+        {/* Modal Atur Status & Penugasan Mengajar */}
+        {assignTeacher && (
+          <TeachingAssignmentModal
+            isOpen={Boolean(assignTeacher)}
+            onClose={() => setAssignTeacher(null)}
+            teacher={assignTeacher}
+            classes={classes}
+            subjects={subjects}
+            onSaved={async (msg) => {
+              setNotice({ type: "success", text: msg });
+              await fetchData();
+            }}
+          />
         )}
       </DashboardLayout>
     </ProtectedRoute>

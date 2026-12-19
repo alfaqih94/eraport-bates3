@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, ReactNode } from "react";
+import { useEffect, useState, ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import {
   School,
@@ -13,6 +15,7 @@ import {
   Settings,
   ClipboardList,
   FileText,
+  Printer,
   LogOut,
   Menu,
   X,
@@ -34,12 +37,16 @@ const adminMenu: NavItem[] = [
   { label: "Data Kelas", href: "/admin/kelas", icon: School },
   { label: "Mata Pelajaran", href: "/admin/mapel", icon: BookOpen },
   { label: "Data Siswa", href: "/admin/siswa", icon: GraduationCap },
+  { label: "Cetak Rapor", href: "/admin/cetak", icon: Printer },
 ];
 
-const guruMenu: NavItem[] = [
+const guruBaseMenu: NavItem[] = [
   { label: "Dashboard", href: "/guru", icon: LayoutDashboard },
   { label: "Tujuan Pembelajaran", href: "/guru/tp", icon: BookOpen },
   { label: "Input Nilai", href: "/guru/nilai", icon: ClipboardList },
+];
+
+const guruWaliMenu: NavItem[] = [
   { label: "Data Wali Kelas", href: "/guru/wali-kelas", icon: Users },
   { label: "Cetak Rapor", href: "/guru/cetak", icon: FileText },
 ];
@@ -51,12 +58,42 @@ export default function DashboardLayout({
   children: ReactNode;
   title: string;
 }) {
-  const { profile, logout } = useAuth();
+  const { user, profile, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isWaliKelas, setIsWaliKelas] = useState(false);
 
-  const menuItems = profile?.role === "admin" ? adminMenu : guruMenu;
+  useEffect(() => {
+    if (!user?.uid || profile?.role !== "guru") {
+      setIsWaliKelas(false);
+      return;
+    }
+
+    let cancelled = false;
+    const q = query(
+      collection(db, "classes"),
+      where("waliKelasId", "==", user.uid),
+    );
+
+    getDocs(q)
+      .then((snap) => {
+        if (!cancelled) setIsWaliKelas(!snap.empty);
+      })
+      .catch((err) => {
+        console.error("Gagal memeriksa status wali kelas:", err);
+        if (!cancelled) setIsWaliKelas(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid, profile?.role]);
+
+  const menuItems: NavItem[] =
+    profile?.role === "admin"
+      ? adminMenu
+      : [...guruBaseMenu, ...(isWaliKelas ? guruWaliMenu : [])];
 
   const handleLogout = async () => {
     await logout();

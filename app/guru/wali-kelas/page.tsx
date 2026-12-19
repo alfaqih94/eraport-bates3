@@ -26,6 +26,13 @@ import {
   parseAttendanceNumber,
 } from "@/lib/reports";
 import {
+  formatClassLabel,
+  getWaliKelasClasses,
+  isWaliKelasOfClass,
+  sortClasses,
+  sortSubjects,
+} from "@/lib/teaching";
+import {
   ClassData,
   ClassReportData,
   ExtracurricularItem,
@@ -50,6 +57,7 @@ import {
   BookOpen,
   FileCheck2,
   MessageSquareText,
+  ShieldAlert,
 } from "lucide-react";
 
 interface AttendanceDraft {
@@ -122,30 +130,21 @@ export default function WaliKelasPage() {
           setSettings(settingsSnap.data() as SchoolSettings);
         }
 
-        const classList: ClassData[] = classesSnap.docs.map((d) => ({
-          ...(d.data() as Omit<ClassData, "id">),
-          id: d.id,
-        }));
-        classList.sort((a, b) =>
-          a.tingkat !== b.tingkat
-            ? a.tingkat - b.tingkat
-            : a.namaKelas.localeCompare(b.namaKelas),
+        const classList: ClassData[] = sortClasses(
+          classesSnap.docs.map((d) => ({
+            ...(d.data() as Omit<ClassData, "id">),
+            id: d.id,
+          })),
         );
         setClasses(classList);
 
-        const subjectList: SubjectData[] = subjectsSnap.docs.map((d) => ({
-          ...(d.data() as Omit<SubjectData, "id">),
-          id: d.id,
-        }));
-        subjectList.sort((a, b) => a.urutan - b.urutan);
+        const subjectList: SubjectData[] = sortSubjects(
+          subjectsSnap.docs.map((d) => ({
+            ...(d.data() as Omit<SubjectData, "id">),
+            id: d.id,
+          })),
+        );
         setSubjects(subjectList);
-
-        if (classList.length > 0) {
-          const ownClass = profile?.waliKelasId
-            ? classList.find((c) => c.id === profile.waliKelasId)
-            : null;
-          setSelectedClassId((ownClass || classList[0]).id);
-        }
       } catch (err) {
         console.error(err);
         setNotice({
@@ -158,11 +157,28 @@ export default function WaliKelasPage() {
     }
 
     init();
-  }, [profile?.waliKelasId]);
+  }, []);
+
+  // Hanya tampilkan kelas tempat guru menjadi Wali Kelas
+  const waliClasses = useMemo(
+    () => getWaliKelasClasses(profile?.uid, classes),
+    [profile?.uid, classes],
+  );
+
+  useEffect(() => {
+    if (initLoading) return;
+    if (waliClasses.length === 0) {
+      setSelectedClassId("");
+      return;
+    }
+    if (!waliClasses.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(waliClasses[0].id);
+    }
+  }, [initLoading, waliClasses, selectedClassId]);
 
   const selectedClass = useMemo(
-    () => classes.find((c) => c.id === selectedClassId) || null,
-    [classes, selectedClassId],
+    () => waliClasses.find((c) => c.id === selectedClassId) || null,
+    [waliClasses, selectedClassId],
   );
 
   const classSubjects = useMemo(() => {
@@ -173,7 +189,12 @@ export default function WaliKelasPage() {
   }, [subjects, selectedClass]);
 
   const loadClassData = useCallback(async () => {
-    if (!selectedClass || !settings?.tahunAjaran || !settings?.semester) {
+    if (
+      !selectedClass ||
+      !settings?.tahunAjaran ||
+      !settings?.semester ||
+      !isWaliKelasOfClass(profile?.uid, selectedClass.id, classes)
+    ) {
       setStudents([]);
       setGradesByStudentSubject({});
       setReportsByStudent({});
@@ -255,7 +276,7 @@ export default function WaliKelasPage() {
     } finally {
       setLoadingTable(false);
     }
-  }, [selectedClass, settings]);
+  }, [selectedClass, settings, profile?.uid, classes]);
 
   useEffect(() => {
     if (!initLoading) {
@@ -353,6 +374,14 @@ export default function WaliKelasPage() {
   // Simpan massal perubahan absensi (S/I/A) tanpa menimpa ekskul/catatan
   const handleSaveAllAttendance = async () => {
     if (!selectedClass || !settings || dirtyStudentIds.size === 0) return;
+
+    if (!isWaliKelasOfClass(profile?.uid, selectedClass.id, classes)) {
+      setNotice({
+        type: "error",
+        text: "Hanya Wali Kelas yang berhak menyimpan absensi kelas ini.",
+      });
+      return;
+    }
 
     setSavingAttendance(true);
     setNotice(null);
@@ -484,6 +513,11 @@ export default function WaliKelasPage() {
     if (!editingStudent || !selectedClass || !settings) return;
     setModalError(null);
 
+    if (!isWaliKelasOfClass(profile?.uid, selectedClass.id, classes)) {
+      setModalError("Hanya Wali Kelas yang berhak mengubah data rapor ini.");
+      return;
+    }
+
     const cleanedEkskul = modalEkskul
       .map((item) => ({
         nama: item.nama.trim(),
@@ -600,9 +634,10 @@ export default function WaliKelasPage() {
     XLSX.utils.book_append_sheet(wb, ws, "Leger Kelas");
 
     const taSafe = settings.tahunAjaran.replace(/[\/\s]+/g, "-");
+    const classSafe = selectedClass.namaKelas.replace(/[\/\s]+/g, "-");
     XLSX.writeFile(
       wb,
-      `Leger_Kelas_${selectedClass.namaKelas}_${taSafe}_${settings.semester}.xlsx`,
+      `Leger_${classSafe}_${taSafe}_${settings.semester}.xlsx`,
     );
   };
 
@@ -654,6 +689,17 @@ export default function WaliKelasPage() {
               </p>
             </div>
           </div>
+        ) : waliClasses.length === 0 ? (
+          <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center text-slate-900">
+            <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-amber-600" />
+            <h2 className="text-lg font-bold">Akses Khusus Wali Kelas</h2>
+            <p className="mt-2 text-sm text-slate-700">
+              Pengisian ekstrakurikuler, absensi (sakit/izin/alfa), catatan wali
+              kelas, keputusan kenaikan, dan cetak rapor hanya dapat diakses
+              oleh guru yang ditetapkan sebagai Wali Kelas di menu{" "}
+              <strong>Data Kelas</strong>.
+            </p>
+          </div>
         ) : (
           <>
             {/* Filter Kelas & Tombol Aksi */}
@@ -664,13 +710,6 @@ export default function WaliKelasPage() {
                   <strong className="text-slate-900">
                     TA {settings.tahunAjaran} • Semester {settings.semester}
                   </strong>
-                  {selectedClass &&
-                    profile?.waliKelasId &&
-                    selectedClass.id !== profile.waliKelasId && (
-                      <span className="ml-2 inline-block bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-md font-medium">
-                        Bukan kelas perwalian Anda
-                      </span>
-                    )}
                 </div>
                 {dirtyStudentIds.size > 0 && (
                   <span className="text-xs bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-semibold">
@@ -682,19 +721,16 @@ export default function WaliKelasPage() {
               <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                 <div className="w-full lg:max-w-sm">
                   <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1.5">
-                    Pilih Kelas
+                    Kelas Perwalian Anda
                   </label>
                   <select
                     value={selectedClassId}
                     onChange={(e) => handleSelectClass(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    {classes.map((c) => (
+                    {waliClasses.map((c) => (
                       <option key={c.id} value={c.id}>
-                        Kelas {c.namaKelas} (Fase {c.fase})
-                        {c.id === profile?.waliKelasId
-                          ? " — Wali Kelas Anda"
-                          : ""}
+                        {formatClassLabel(c.namaKelas)} (Fase {c.fase})
                       </option>
                     ))}
                   </select>
@@ -812,8 +848,13 @@ export default function WaliKelasPage() {
                 </div>
               ) : summaryRows.length === 0 ? (
                 <div className="p-12 text-center text-sm text-slate-500">
-                  Belum ada siswa terdaftar di kelas{" "}
-                  <strong>{selectedClass?.namaKelas}</strong>.
+                  Belum ada siswa terdaftar di{" "}
+                  <strong>
+                    {selectedClass
+                      ? formatClassLabel(selectedClass.namaKelas)
+                      : "-"}
+                  </strong>
+                  .
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -1035,8 +1076,8 @@ export default function WaliKelasPage() {
                     Data Wali Kelas — {editingStudent.namaLengkap}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Kelas {selectedClass.namaKelas} • TA {settings.tahunAjaran}{" "}
-                    Semester {settings.semester}
+                    {formatClassLabel(selectedClass.namaKelas)} • TA{" "}
+                    {settings.tahunAjaran} Semester {settings.semester}
                   </p>
                 </div>
                 <button
