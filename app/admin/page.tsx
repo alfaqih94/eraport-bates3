@@ -1,1085 +1,559 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
-  useEffect,
-  useState,
-  useRef,
-  useMemo,
-  useCallback,
-  FormEvent,
-  ChangeEvent,
-} from "react";
-import {
-  addDoc,
   collection,
-  deleteDoc,
   doc,
+  getDoc,
   getDocs,
-  updateDoc,
-  writeBatch,
+  query,
+  where,
 } from "firebase/firestore";
-import * as XLSX from "xlsx";
 import { db } from "@/lib/firebase";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
-import FloatingToast, { useToast } from "@/components/FloatingToast";
-import { ClassData, Gender, StudentData } from "@/types";
 import {
-  Plus,
-  Pencil,
-  Trash2,
-  X,
-  Loader2,
+  GenderDonut,
+  HeroGraphic,
+  InteractiveBarChart,
+  ProgressRing,
+  type BarChartDatum,
+} from "@/components/ProgressCharts";
+import { useAuth } from "@/context/AuthContext";
+import { SchoolSettings } from "@/types";
+import {
   AlertCircle,
-  Search,
-  Download,
-  Upload,
-  FileSpreadsheet,
+  ArrowRight,
+  BookOpen,
+  Check,
   GraduationCap,
+  Loader2,
+  School,
+  ShieldCheck,
+  Users,
 } from "lucide-react";
 
-const AGAMA_LIST = [
-  "Islam",
-  "Kristen",
-  "Katolik",
-  "Hindu",
-  "Buddha",
-  "Konghucu",
-];
-
-type StudentForm = Omit<StudentData, "id">;
-
-const emptyForm: StudentForm = {
-  nis: "",
-  nisn: "",
-  namaLengkap: "",
-  jenisKelamin: "L",
-  tempatLahir: "",
-  tanggalLahir: "",
-  agama: "Islam",
-  alamat: "",
-  namaAyah: "",
-  namaIbu: "",
-  classId: "",
-};
-
-interface ImportPreviewRow {
-  rowNum: number;
-  data: StudentForm | null;
-  displayNama: string;
-  displayKelas: string;
-  displayNisn: string;
-  error: string | null;
+interface RawClassDoc {
+  id: string;
+  namaKelas?: string;
+  tingkat?: number;
+  fase?: string;
 }
 
-const inputCls =
-  "w-full rounded-xl border border-slate-200/90 bg-white/85 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] transition focus:border-blue-500/50 focus:bg-white focus:ring-2 focus:ring-blue-600/20 focus:outline-none";
-
-const primaryBtnCls =
-  "inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-slate-900 via-blue-900 to-blue-800 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_10px_22px_-10px_rgba(15,23,42,0.5),inset_0_1px_0_rgba(255,255,255,0.2)] transition hover:from-slate-800 hover:via-blue-800 hover:to-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer";
-
-function normalizeText(value: unknown): string {
-  return String(value ?? "").trim();
+interface RawSubjectDoc {
+  id: string;
+  tingkatList?: number[];
 }
 
-function normalizeKey(value: string): string {
-  return value.replace(/\s+/g, " ").trim().toLowerCase();
+interface RawStudentDoc {
+  id: string;
+  classId?: string;
+  jenisKelamin?: string;
+  jk?: string;
+  gender?: string;
 }
 
-function formatDateInput(val: unknown): string {
-  const s = normalizeText(val);
-  if (!s) return "";
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-
-  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-  if (dmy) {
-    const day = dmy[1].padStart(2, "0");
-    const month = dmy[2].padStart(2, "0");
-    return `${dmy[3]}-${month}-${day}`;
-  }
-
-  return s;
+interface RawGradeDoc {
+  studentId?: string;
+  subjectId?: string;
+  classId?: string;
+  nilaiAkhir?: number | null;
 }
 
-function getColumnValue(
-  row: Record<string, unknown>,
-  candidates: string[],
-): unknown {
-  const entries = Object.entries(row);
-  for (const key of candidates) {
-    const found = entries.find(([k]) => normalizeKey(k) === key);
-    if (found) return found[1];
-  }
-  return "";
+function detectGender(s: RawStudentDoc): "L" | "P" | "U" {
+  const raw = String(s.jenisKelamin || s.jk || s.gender || "").trim();
+  if (/^(l|laki|male|pria)/i.test(raw)) return "L";
+  if (/^(p|perempuan|female|wanita)/i.test(raw)) return "P";
+  return "U";
 }
 
-export default function SiswaPage() {
-  const { toast, showToast, clearToast } = useToast();
-  const [students, setStudents] = useState<StudentData[]>([]);
-  const [classes, setClasses] = useState<ClassData[]>([]);
+function shortClassLabel(namaKelas: string): string {
+  const clean = namaKelas.replace(/^kelas\s+/i, "").trim();
+  return clean.length > 6 ? clean.slice(0, 6) : clean || "-";
+}
+
+export default function AdminDashboardPage() {
+  const { profile } = useAuth();
   const [loading, setLoading] = useState(true);
-
-  const [filterClass, setFilterClass] = useState("all");
-  const [search, setSearch] = useState("");
-
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingStudent, setEditingStudent] = useState<StudentData | null>(
-    null,
-  );
-  const [form, setForm] = useState<StudentForm>(emptyForm);
-  const [submitting, setSubmitting] = useState(false);
-  const [modalError, setModalError] = useState<string | null>(null);
-
-  const [importModalOpen, setImportModalOpen] = useState(false);
-  const [previewRows, setPreviewRows] = useState<ImportPreviewRow[]>([]);
-  const [importing, setImporting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const fetchData = useCallback(async () => {
-    try {
-      const [studentsSnap, classesSnap] = await Promise.all([
-        getDocs(collection(db, "students")),
-        getDocs(collection(db, "classes")),
-      ]);
-
-      const classList: ClassData[] = classesSnap.docs.map((d) => ({
-        ...(d.data() as Omit<ClassData, "id">),
-        id: d.id,
-      }));
-      classList.sort((a, b) =>
-        a.tingkat !== b.tingkat
-          ? a.tingkat - b.tingkat
-          : a.namaKelas.localeCompare(b.namaKelas),
-      );
-
-      const studentList: StudentData[] = studentsSnap.docs.map((d) => ({
-        ...(d.data() as Omit<StudentData, "id">),
-        id: d.id,
-      }));
-      studentList.sort((a, b) => a.namaLengkap.localeCompare(b.namaLengkap));
-
-      setClasses(classList);
-      setStudents(studentList);
-    } catch (err) {
-      console.error(err);
-      showToast("error", "Gagal memuat data siswa.");
-    }
-  }, [showToast]);
+  const [settings, setSettings] = useState<SchoolSettings | null>(null);
+  const [counts, setCounts] = useState({
+    kelas: 0,
+    guru: 0,
+    siswa: 0,
+    mapel: 0,
+  });
+  const [genderStats, setGenderStats] = useState({
+    male: 0,
+    female: 0,
+    unknown: 0,
+  });
+  const [gradeProgress, setGradeProgress] = useState({
+    filled: 0,
+    target: 0,
+    percent: 0,
+    avgSchool: null as number | null,
+  });
+  const [classBars, setClassBars] = useState<BarChartDatum[]>([]);
 
   useEffect(() => {
-    async function init() {
-      await fetchData();
-      setLoading(false);
-    }
-    init();
-  }, [fetchData]);
-
-  const classMap = useMemo(
-    () => new Map(classes.map((c) => [c.id, c.namaKelas])),
-    [classes],
-  );
-
-  const filteredStudents = useMemo(() => {
-    const q = search.toLowerCase();
-    return students.filter((s) => {
-      if (filterClass !== "all" && s.classId !== filterClass) return false;
-      if (!q) return true;
-      return (
-        s.namaLengkap.toLowerCase().includes(q) ||
-        s.nis.toLowerCase().includes(q) ||
-        s.nisn.toLowerCase().includes(q)
-      );
-    });
-  }, [students, filterClass, search]);
-
-  const genderCounts = useMemo(() => {
-    let male = 0;
-    let female = 0;
-    for (const s of filteredStudents) {
-      if (s.jenisKelamin === "L") male++;
-      else if (s.jenisKelamin === "P") female++;
-    }
-    return { male, female };
-  }, [filteredStudents]);
-
-  const openCreateModal = () => {
-    if (classes.length === 0) {
-      showToast("error", "Buat minimal 1 Data Kelas terlebih dahulu.");
-      return;
-    }
-    setEditingStudent(null);
-    setForm({
-      ...emptyForm,
-      classId: filterClass !== "all" ? filterClass : classes[0].id,
-    });
-    setModalError(null);
-    setModalOpen(true);
-  };
-
-  const openEditModal = (s: StudentData) => {
-    setEditingStudent(s);
-    setForm({
-      nis: s.nis || "",
-      nisn: s.nisn || "",
-      namaLengkap: s.namaLengkap || "",
-      jenisKelamin: s.jenisKelamin || "L",
-      tempatLahir: s.tempatLahir || "",
-      tanggalLahir: s.tanggalLahir || "",
-      agama: s.agama || "Islam",
-      alamat: s.alamat || "",
-      namaAyah: s.namaAyah || "",
-      namaIbu: s.namaIbu || "",
-      classId: s.classId || "",
-    });
-    setModalError(null);
-    setModalOpen(true);
-  };
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setModalError(null);
-
-    if (!form.namaLengkap.trim() || !form.classId) {
-      setModalError("Nama lengkap dan Kelas wajib diisi.");
-      return;
-    }
-
-    const payload: StudentForm = {
-      nis: form.nis.trim(),
-      nisn: form.nisn.trim(),
-      namaLengkap: form.namaLengkap.trim(),
-      jenisKelamin: form.jenisKelamin,
-      tempatLahir: form.tempatLahir.trim(),
-      tanggalLahir: form.tanggalLahir.trim(),
-      agama: form.agama,
-      alamat: form.alamat.trim(),
-      namaAyah: form.namaAyah.trim(),
-      namaIbu: form.namaIbu.trim(),
-      classId: form.classId,
-    };
-
-    setSubmitting(true);
-    showToast(
-      "loading",
-      editingStudent
-        ? `Memperbarui data ${payload.namaLengkap}...`
-        : `Menyimpan siswa ${payload.namaLengkap}...`,
-    );
-
-    try {
-      if (editingStudent) {
-        await updateDoc(doc(db, "students", editingStudent.id), payload);
-      } else {
-        await addDoc(collection(db, "students"), payload);
-      }
-
-      setModalOpen(false);
-      showToast(
-        "success",
-        editingStudent
-          ? `Data ${payload.namaLengkap} berhasil diperbarui.`
-          : `Siswa ${payload.namaLengkap} berhasil ditambahkan.`,
-      );
-      await fetchData();
-    } catch (err) {
-      console.error(err);
-      const errMsg = "Gagal menyimpan data siswa.";
-      setModalError(errMsg);
-      showToast("error", errMsg);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDelete = async (s: StudentData) => {
-    if (!window.confirm(`Hapus siswa "${s.namaLengkap}"?`)) return;
-
-    showToast("loading", `Menghapus siswa ${s.namaLengkap}...`);
-    try {
-      await deleteDoc(doc(db, "students", s.id));
-      showToast("success", `Siswa ${s.namaLengkap} berhasil dihapus.`);
-      await fetchData();
-    } catch (err) {
-      console.error(err);
-      showToast("error", "Gagal menghapus data siswa.");
-    }
-  };
-
-  const handleDownloadTemplate = () => {
-    const contohKelas = classes.length > 0 ? classes[0].namaKelas : "1A";
-    const sampleRows = [
-      {
-        NIS: "26001",
-        NISN: "0171234567",
-        "Nama Lengkap": "Ahmad Fauzi",
-        JK: "L",
-        "Tempat Lahir": "Sumenep",
-        "Tanggal Lahir": "2019-05-12",
-        Agama: "Islam",
-        Alamat: "Desa Contoh RT 01/02",
-        "Nama Ayah": "Bapak Ahmad",
-        "Nama Ibu": "Ibu Ahmad",
-        Kelas: contohKelas,
-      },
-      {
-        NIS: "26002",
-        NISN: "0177654321",
-        "Nama Lengkap": "Siti Nurhaliza",
-        JK: "P",
-        "Tempat Lahir": "Sumenep",
-        "Tanggal Lahir": "2019-08-21",
-        Agama: "Islam",
-        Alamat: "Desa Contoh RT 03/01",
-        "Nama Ayah": "Bapak Siti",
-        "Nama Ibu": "Ibu Siti",
-        Kelas: contohKelas,
-      },
-    ];
-
-    const wsData = XLSX.utils.json_to_sheet(sampleRows);
-    wsData["!cols"] = [
-      { wch: 10 },
-      { wch: 14 },
-      { wch: 24 },
-      { wch: 6 },
-      { wch: 15 },
-      { wch: 15 },
-      { wch: 10 },
-      { wch: 26 },
-      { wch: 18 },
-      { wch: 18 },
-      { wch: 10 },
-    ];
-
-    const petunjukRows = [
-      {
-        Kolom: "NIS / NISN",
-        Keterangan:
-          "Format sebagai Teks (tambahkan tanda petik ' di depan agar angka 0 di awal tidak hilang).",
-      },
-      { Kolom: "Nama Lengkap", Keterangan: "Wajib diisi." },
-      { Kolom: "JK", Keterangan: "Wajib diisi huruf L atau P." },
-      {
-        Kolom: "Tanggal Lahir",
-        Keterangan: "Gunakan format YYYY-MM-DD (contoh: 2019-05-12).",
-      },
-      {
-        Kolom: "Kelas",
-        Keterangan: `Wajib sama persis dengan nama kelas di aplikasi. Kelas aktif saat ini: ${
-          classes.length > 0
-            ? classes.map((c) => c.namaKelas).join(", ")
-            : "(belum ada kelas)"
-        }`,
-      },
-    ];
-    const wsPetunjuk = XLSX.utils.json_to_sheet(petunjukRows);
-    wsPetunjuk["!cols"] = [{ wch: 18 }, { wch: 80 }];
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, wsData, "Data Siswa");
-    XLSX.utils.book_append_sheet(wb, wsPetunjuk, "Petunjuk");
-    XLSX.writeFile(wb, "Template_Siswa_ERAPORT_BATES3.xlsx");
-  };
-
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (classes.length === 0) {
-      showToast(
-        "error",
-        "Buat minimal 1 Data Kelas terlebih dahulu sebelum mengimpor siswa.",
-      );
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = (evt) => {
+    async function loadSummary() {
       try {
-        const buffer = evt.target?.result;
-        const workbook = XLSX.read(buffer, { type: "array" });
-        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
-          firstSheet,
-          { defval: "", raw: false },
-        );
+        const [settingsSnap, classesSnap, usersSnap, studentsSnap, mapelSnap] =
+          await Promise.all([
+            getDoc(doc(db, "settings", "sekolah")),
+            getDocs(collection(db, "classes")),
+            getDocs(collection(db, "users")),
+            getDocs(collection(db, "students")),
+            getDocs(collection(db, "subjects")),
+          ]);
 
-        const classByName = new Map(
-          classes.map((c) => [normalizeKey(c.namaKelas), c]),
-        );
-        const existingNisn = new Set(
-          students.map((s) => s.nisn.trim()).filter(Boolean),
-        );
-        const existingNis = new Set(
-          students.map((s) => s.nis.trim()).filter(Boolean),
-        );
-        const seenNisn = new Set<string>();
-        const seenNis = new Set<string>();
+        let activeSettings: SchoolSettings | null = null;
+        if (settingsSnap.exists()) {
+          activeSettings = settingsSnap.data() as SchoolSettings;
+          setSettings(activeSettings);
+        }
 
-        const parsed: ImportPreviewRow[] = rows.map((raw, index) => {
-          const rowNum = index + 2;
-          const nis = normalizeText(getColumnValue(raw, ["nis"]));
-          const nisn = normalizeText(getColumnValue(raw, ["nisn"]));
-          const namaLengkap = normalizeText(
-            getColumnValue(raw, ["nama lengkap", "nama", "nama siswa"]),
-          );
-          const jkRaw = normalizeText(
-            getColumnValue(raw, ["jk", "jenis kelamin", "l/p"]),
-          ).toUpperCase();
-          const tempatLahir = normalizeText(
-            getColumnValue(raw, ["tempat lahir"]),
-          );
-          const tanggalLahir = formatDateInput(
-            getColumnValue(raw, ["tanggal lahir", "tgl lahir"]),
-          );
-          const agama =
-            normalizeText(getColumnValue(raw, ["agama"])) || "Islam";
-          const alamat = normalizeText(getColumnValue(raw, ["alamat"]));
-          const namaAyah = normalizeText(getColumnValue(raw, ["nama ayah"]));
-          const namaIbu = normalizeText(getColumnValue(raw, ["nama ibu"]));
-          const kelasRaw = normalizeText(getColumnValue(raw, ["kelas"]));
+        const guruCount = usersSnap.docs.filter(
+          (d) => d.data().role === "guru" && d.data().aktif !== false,
+        ).length;
 
-          const matchedClass = classByName.get(normalizeKey(kelasRaw));
+        const classList: RawClassDoc[] = classesSnap.docs
+          .map((d) => {
+            const data = d.data() as Omit<RawClassDoc, "id">;
+            return { ...data, id: d.id };
+          })
+          .sort((a, b) => {
+            const ta = typeof a.tingkat === "number" ? a.tingkat : 99;
+            const tb = typeof b.tingkat === "number" ? b.tingkat : 99;
+            if (ta !== tb) return ta - tb;
+            return (a.namaKelas || "").localeCompare(b.namaKelas || "", "id", {
+              numeric: true,
+            });
+          });
 
-          let error: string | null = null;
-          if (!namaLengkap) {
-            error = "Nama lengkap kosong";
-          } else if (jkRaw !== "L" && jkRaw !== "P") {
-            error = `JK "${jkRaw || "-"}" tidak valid (harus L/P)`;
-          } else if (!matchedClass) {
-            error = `Kelas "${kelasRaw || "-"}" tidak ditemukan`;
-          } else if (nisn && (existingNisn.has(nisn) || seenNisn.has(nisn))) {
-            error = `NISN ${nisn} sudah terdaftar / duplikat`;
-          } else if (nis && (existingNis.has(nis) || seenNis.has(nis))) {
-            error = `NIS ${nis} sudah terdaftar / duplikat`;
+        const subjectList: RawSubjectDoc[] = mapelSnap.docs.map((d) => {
+          const data = d.data() as Omit<RawSubjectDoc, "id">;
+          return { ...data, id: d.id };
+        });
+
+        const studentList: RawStudentDoc[] = studentsSnap.docs.map((d) => {
+          const data = d.data() as Omit<RawStudentDoc, "id">;
+          return { ...data, id: d.id };
+        });
+
+        // Hitung komposisi L/P
+        let male = 0;
+        let female = 0;
+        let unknown = 0;
+        const studentsByClass = new Map<string, Set<string>>();
+
+        for (const s of studentList) {
+          const g = detectGender(s);
+          if (g === "L") male++;
+          else if (g === "P") female++;
+          else unknown++;
+
+          if (s.classId) {
+            const set = studentsByClass.get(s.classId) || new Set<string>();
+            set.add(s.id);
+            studentsByClass.set(s.classId, set);
           }
+        }
 
-          if (!error && matchedClass) {
-            if (nisn) seenNisn.add(nisn);
-            if (nis) seenNis.add(nis);
+        // Ambil nilai semester aktif secara defensif
+        const studentClassMap = new Map<string, string>();
+        for (const s of studentList) {
+          if (s.classId) studentClassMap.set(s.id, s.classId);
+        }
+
+        const filledKeysByClass = new Map<string, Set<string>>();
+        const scoreSumsByClass = new Map<
+          string,
+          { sum: number; count: number }
+        >();
+        let schoolScoreSum = 0;
+        let schoolScoreCount = 0;
+
+        if (activeSettings?.tahunAjaran && activeSettings?.semester) {
+          try {
+            const gradesSnap = await getDocs(
+              query(
+                collection(db, "grades"),
+                where("tahunAjaran", "==", activeSettings.tahunAjaran),
+                where("semester", "==", activeSettings.semester),
+              ),
+            );
+
+            gradesSnap.docs.forEach((d) => {
+              const g = d.data() as RawGradeDoc;
+              if (
+                typeof g.nilaiAkhir !== "number" ||
+                !Number.isFinite(g.nilaiAkhir) ||
+                !g.studentId ||
+                !g.subjectId
+              ) {
+                return;
+              }
+              const cid = studentClassMap.get(g.studentId) || g.classId;
+              if (!cid) return;
+
+              const set = filledKeysByClass.get(cid) || new Set<string>();
+              const pairKey = `${g.studentId}__${g.subjectId}`;
+              if (!set.has(pairKey)) {
+                set.add(pairKey);
+                filledKeysByClass.set(cid, set);
+
+                const agg = scoreSumsByClass.get(cid) || { sum: 0, count: 0 };
+                agg.sum += g.nilaiAkhir;
+                agg.count++;
+                scoreSumsByClass.set(cid, agg);
+
+                schoolScoreSum += g.nilaiAkhir;
+                schoolScoreCount++;
+              }
+            });
+          } catch (err) {
+            console.warn("Progres nilai belum dapat dimuat:", err);
           }
+        }
 
+        // Susun bar chart per kelas
+        let totalFilled = 0;
+        let totalTarget = 0;
+
+        const bars: BarChartDatum[] = classList.map((cls) => {
+          const studentSet = studentsByClass.get(cls.id) || new Set<string>();
+          const studentCount = studentSet.size;
+          const applicableSubjects = subjectList.filter(
+            (m) =>
+              !Array.isArray(m.tingkatList) ||
+              m.tingkatList.length === 0 ||
+              (typeof cls.tingkat === "number" &&
+                m.tingkatList.includes(cls.tingkat)),
+          );
+          const target = studentCount * applicableSubjects.length;
+          const filled = filledKeysByClass.get(cls.id)?.size || 0;
+          const pct = target > 0 ? Math.min(100, (filled / target) * 100) : 0;
+          const agg = scoreSumsByClass.get(cls.id);
+          const avg = agg && agg.count > 0 ? agg.sum / agg.count : null;
+
+          totalFilled += Math.min(filled, target > 0 ? target : filled);
+          totalTarget += target;
+
+          const labelName = cls.namaKelas || `Kelas ${cls.tingkat ?? "-"}`;
           return {
-            rowNum,
-            displayNama: namaLengkap || "(kosong)",
-            displayKelas: kelasRaw || "-",
-            displayNisn: nisn || "-",
-            error,
-            data:
-              !error && matchedClass
-                ? {
-                    nis,
-                    nisn,
-                    namaLengkap,
-                    jenisKelamin: jkRaw as Gender,
-                    tempatLahir,
-                    tanggalLahir,
-                    agama,
-                    alamat,
-                    namaAyah,
-                    namaIbu,
-                    classId: matchedClass.id,
-                  }
-                : null,
+            key: cls.id,
+            shortLabel: shortClassLabel(labelName),
+            fullLabel: `Kelas ${labelName.replace(/^kelas\s+/i, "")}`,
+            percent: pct,
+            primaryStat:
+              target > 0
+                ? `${filled} / ${target} nilai (${studentCount} siswa)`
+                : `${studentCount} siswa`,
+            secondaryStat: avg !== null ? `Rata ${avg.toFixed(1)}` : undefined,
           };
         });
 
-        setPreviewRows(parsed);
-        setImportModalOpen(true);
-      } catch (err) {
-        console.error(err);
-        showToast(
-          "error",
-          "File Excel tidak dapat dibaca. Gunakan format .xlsx, .xls, atau .csv.",
-        );
-      } finally {
-        if (fileInputRef.current) fileInputRef.current.value = "";
-      }
-    };
-    reader.readAsArrayBuffer(file);
-  };
-
-  const validImportRows = previewRows.filter(
-    (r): r is ImportPreviewRow & { data: StudentForm } => r.data !== null,
-  );
-
-  const handleConfirmImport = async () => {
-    if (validImportRows.length === 0) return;
-
-    const total = validImportRows.length;
-    let imported = 0;
-    setImporting(true);
-    showToast("loading", `Mengimpor 0/${total} data siswa...`, {
-      title: "Mengirim Data Excel",
-      progress: 5,
-    });
-
-    try {
-      const CHUNK_SIZE = 400;
-      for (let i = 0; i < total; i += CHUNK_SIZE) {
-        const batch = writeBatch(db);
-        const slice = validImportRows.slice(i, i + CHUNK_SIZE);
-        for (const item of slice) {
-          const ref = doc(collection(db, "students"));
-          batch.set(ref, item.data);
-        }
-        await batch.commit();
-        imported += slice.length;
-        showToast("loading", `Mengimpor ${imported}/${total} data siswa...`, {
-          title: "Mengirim Data Excel",
-          progress: Math.round((imported / total) * 100),
+        setCounts({
+          kelas: classList.length,
+          guru: guruCount,
+          siswa: studentList.length,
+          mapel: subjectList.length,
         });
+        setGenderStats({ male, female, unknown });
+        setGradeProgress({
+          filled: totalFilled,
+          target: totalTarget,
+          percent:
+            totalTarget > 0
+              ? Math.min(100, (totalFilled / totalTarget) * 100)
+              : 0,
+          avgSchool:
+            schoolScoreCount > 0 ? schoolScoreSum / schoolScoreCount : null,
+        });
+        setClassBars(bars);
+      } catch (err) {
+        console.error("Gagal memuat ringkasan:", err);
+      } finally {
+        setLoading(false);
       }
-
-      setImportModalOpen(false);
-      setPreviewRows([]);
-      showToast("success", `Berhasil mengimpor ${total} data siswa.`);
-      await fetchData();
-    } catch (err) {
-      console.error(err);
-      showToast("error", "Terjadi kesalahan saat menyimpan data impor.");
-    } finally {
-      setImporting(false);
     }
-  };
+
+    loadSummary();
+  }, []);
+
+  const summaryCards = [
+    {
+      label: "Kelas",
+      value: counts.kelas,
+      href: "/admin/kelas",
+      icon: School,
+      iconBg: "from-blue-600 to-indigo-600",
+    },
+    {
+      label: "Guru Aktif",
+      value: counts.guru,
+      href: "/admin/guru",
+      icon: Users,
+      iconBg: "from-indigo-600 to-violet-600",
+    },
+    {
+      label: "Siswa",
+      value: counts.siswa,
+      href: "/admin/siswa",
+      icon: GraduationCap,
+      iconBg: "from-emerald-600 to-teal-500",
+    },
+    {
+      label: "Mata Pelajaran",
+      value: counts.mapel,
+      href: "/admin/mapel",
+      icon: BookOpen,
+      iconBg: "from-amber-500 to-orange-500",
+    },
+  ];
+
+  const masterSteps = [
+    {
+      label: "Sekolah",
+      href: "/admin/settings",
+      done: Boolean(settings?.namaSekolah && settings?.tahunAjaran),
+      meta: settings?.tahunAjaran ? "Siap" : "Belum",
+    },
+    {
+      label: "Guru",
+      href: "/admin/guru",
+      done: counts.guru > 0,
+      meta: `${counts.guru}`,
+    },
+    {
+      label: "Kelas",
+      href: "/admin/kelas",
+      done: counts.kelas > 0,
+      meta: `${counts.kelas}`,
+    },
+    {
+      label: "Mapel",
+      href: "/admin/mapel",
+      done: counts.mapel > 0,
+      meta: `${counts.mapel}`,
+    },
+    {
+      label: "Siswa",
+      href: "/admin/siswa",
+      done: counts.siswa > 0,
+      meta: `${counts.siswa}`,
+    },
+  ];
+
+  const completedSteps = masterSteps.filter((s) => s.done).length;
 
   return (
     <ProtectedRoute allowedRoles={["admin"]}>
-      <DashboardLayout title="Data Siswa">
-        {/* Toolbar & Stat Chips */}
-        <section className="glass-card mb-5 space-y-3 rounded-[24px] p-4">
-          <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
-            <div className="flex flex-1 flex-col gap-2.5 sm:flex-row">
-              <div className="relative max-w-xs flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Cari nama, NIS, NISN..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className={`${inputCls} pl-10`}
-                />
+      <DashboardLayout title="Dashboard Admin">
+        {/* Hero Glass Card */}
+        <section className="glass-hero relative mb-5 overflow-hidden rounded-[26px] p-6 text-white sm:p-7">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-16 -right-12 h-56 w-56 rounded-full bg-sky-400/25 blur-3xl"
+          />
+          <div className="relative flex items-center justify-between gap-6">
+            <div className="min-w-0 space-y-3">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/12 px-3 py-1 text-[11px] font-semibold tracking-wide text-sky-100 backdrop-blur-md">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {settings?.tahunAjaran
+                  ? `TA ${settings.tahunAjaran} • Semester ${settings.semester}`
+                  : "Periode Belum Diatur"}
+              </span>
+
+              <div>
+                <h2 className="truncate text-2xl font-bold tracking-tight sm:text-[26px]">
+                  {profile?.nama || "Administrator"}
+                </h2>
+                <p className="mt-1 truncate text-xs font-medium text-blue-100/85 sm:text-sm">
+                  {settings?.namaSekolah || "Lengkapi profil sekolah"}
+                </p>
               </div>
 
-              <select
-                value={filterClass}
-                onChange={(e) => setFilterClass(e.target.value)}
-                className={`${inputCls} sm:w-48`}
-              >
-                <option value="all">Semua Kelas ({students.length})</option>
-                {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    Kelas {c.namaKelas}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <Link
+                  href="/admin/cetak"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-bold text-slate-900 shadow-sm transition hover:bg-blue-50"
+                >
+                  Cetak Rapor
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+                <Link
+                  href="/admin/settings"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+                >
+                  Pengaturan
+                </Link>
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleDownloadTemplate}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/90 bg-white/80 px-3.5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-white"
-              >
-                <Download className="h-4 w-4" />
-                <span>Template</span>
-              </button>
-
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-500 hover:to-teal-500">
-                <Upload className="h-4 w-4" />
-                <span>Import Excel</span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </label>
-
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className={primaryBtnCls}
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tambah</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/75 px-3 py-1 text-[11px] font-bold text-slate-800 shadow-sm">
-              <GraduationCap className="h-3.5 w-3.5 text-blue-700" />
-              {filteredStudents.length} Siswa
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/70 bg-blue-50/80 px-3 py-1 text-[11px] font-bold text-blue-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />L :{" "}
-              {genderCounts.male}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200/70 bg-rose-50/80 px-3 py-1 text-[11px] font-bold text-rose-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />P :{" "}
-              {genderCounts.female}
-            </span>
+            <HeroGraphic variant="admin" />
           </div>
         </section>
 
-        {/* Tabel Siswa */}
-        <section className="glass-card overflow-hidden rounded-[24px]">
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
-              <Loader2 className="h-5 w-5 animate-spin text-blue-700" />
-              <span>Memuat data siswa...</span>
-            </div>
-          ) : filteredStudents.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 p-12 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/80 text-slate-400 ring-1 ring-slate-200/80">
-                <GraduationCap className="h-6 w-6" />
-              </div>
-              <p className="text-sm font-semibold text-slate-700">
-                Belum ada data siswa
-              </p>
-              <div className="flex flex-wrap justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadTemplate}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        {/* Peringatan Ringkas jika Profil Belum Ada */}
+        {!loading && !settings?.namaSekolah && (
+          <Link
+            href="/admin/settings"
+            className="glass-subcard mb-5 flex items-center justify-between gap-3 rounded-2xl border-amber-200/80 bg-amber-50/75 px-4 py-3 text-xs font-semibold text-amber-800 transition hover:bg-amber-50"
+          >
+            <span className="flex items-center gap-2.5">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+              Lengkapi Profil Sekolah & Tahun Ajaran
+            </span>
+            <ArrowRight className="h-4 w-4 shrink-0" />
+          </Link>
+        )}
+
+        {/* 4 Kartu KPI */}
+        <section className="mb-5 grid grid-cols-2 gap-3.5 sm:gap-4 lg:grid-cols-4">
+          {summaryCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <Link
+                key={card.label}
+                href={card.href}
+                className="glass-card group flex items-center justify-between gap-3 rounded-[22px] p-4 transition-all hover:-translate-y-0.5 hover:bg-white/75 sm:p-5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                    {card.label}
+                  </p>
+                  <div className="mt-1.5 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+                    {loading ? (
+                      <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+                    ) : (
+                      card.value
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${card.iconBg} text-white shadow-md transition group-hover:scale-105 sm:h-12 sm:w-12`}
                 >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Template Excel</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openCreateModal}
-                  className={primaryBtnCls}
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Tambah Siswa</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200/60 bg-white/45 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
-                  <tr>
-                    <th className="px-5 py-3.5">Nama Lengkap</th>
-                    <th className="px-4 py-3.5">NIS / NISN</th>
-                    <th className="px-4 py-3.5">JK</th>
-                    <th className="px-4 py-3.5">Kelas</th>
-                    <th className="px-4 py-3.5">TTL</th>
-                    <th className="px-5 py-3.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/50">
-                  {filteredStudents.map((s) => {
-                    const isMale = s.jenisKelamin === "L";
-                    return (
-                      <tr key={s.id} className="transition hover:bg-white/65">
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-3">
-                            <div
-                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ring-1 ring-white ${
-                                isMale
-                                  ? "bg-blue-100 text-blue-800"
-                                  : "bg-rose-100 text-rose-700"
-                              }`}
-                            >
-                              {(s.namaLengkap || "S").charAt(0).toUpperCase()}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate font-semibold text-slate-900">
-                                {s.namaLengkap}
-                              </p>
-                              <p className="text-[11px] font-medium text-slate-400">
-                                {s.agama}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
-                          <div className="font-semibold text-slate-700">
-                            {s.nis || "-"}
-                          </div>
-                          <div className="text-slate-400">{s.nisn || "-"}</div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span
-                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
-                              isMale
-                                ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80"
-                                : "bg-rose-50 text-rose-700 ring-1 ring-rose-200/80"
-                            }`}
-                          >
-                            {s.jenisKelamin}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span className="inline-flex rounded-lg bg-white/85 px-2.5 py-1 text-xs font-bold text-slate-800 ring-1 ring-slate-200/80">
-                            {classMap.get(s.classId) || "-"}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 text-xs text-slate-600">
-                          {s.tempatLahir || "-"}
-                          {s.tanggalLahir ? `, ${s.tanggalLahir}` : ""}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(s)}
-                              className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-blue-50 hover:text-blue-700"
-                              title="Edit Siswa"
-                              aria-label={`Edit ${s.namaLengkap}`}
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(s)}
-                              className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
-                              title="Hapus Siswa"
-                              aria-label={`Hapus ${s.namaLengkap}`}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
+                </div>
+              </Link>
+            );
+          })}
         </section>
 
-        {/* Modal Tambah / Edit Manual */}
-        {modalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
-            <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
-              <div className="flex shrink-0 items-center justify-between border-b border-slate-200/70 px-6 py-4">
-                <h3 className="text-base font-bold text-slate-900">
-                  {editingStudent ? "Edit Data Siswa" : "Tambah Siswa Baru"}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
+        {/* Visual Analytics Grid */}
+        <section className="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Kiri: Ring Progres Sekolah + Donut Gender */}
+          <div className="glass-card flex flex-col justify-between gap-5 rounded-[24px] p-5 lg:col-span-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold tracking-tight text-slate-900">
+                Progres Penilaian
+              </h3>
+              {gradeProgress.avgSchool !== null && (
+                <span className="rounded-full bg-blue-100/80 px-2.5 py-0.5 text-[11px] font-bold text-blue-800">
+                  Rata {gradeProgress.avgSchool.toFixed(1)}
+                </span>
+              )}
+            </div>
 
-              <form
-                onSubmit={handleSubmit}
-                className="space-y-4 overflow-y-auto p-6"
+            <div className="flex justify-center py-1">
+              {loading ? (
+                <div className="flex h-[152px] items-center justify-center">
+                  <Loader2 className="h-7 w-7 animate-spin text-blue-700" />
+                </div>
+              ) : (
+                <ProgressRing
+                  percent={gradeProgress.percent}
+                  label="Selesai"
+                  sublabel={
+                    gradeProgress.target > 0
+                      ? `${gradeProgress.filled} / ${gradeProgress.target} nilai`
+                      : "Menunggu data"
+                  }
+                  accent={gradeProgress.percent >= 100 ? "emerald" : "sapphire"}
+                />
+              )}
+            </div>
+
+            {!loading && genderStats.male + genderStats.female > 0 && (
+              <GenderDonut
+                male={genderStats.male}
+                female={genderStats.female}
+                unknown={genderStats.unknown}
+              />
+            )}
+          </div>
+
+          {/* Kanan: Grafik Batang Interaktif per Kelas */}
+          <div className="glass-card rounded-[24px] p-5 lg:col-span-7">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold tracking-tight text-slate-900">
+                Kelengkapan Nilai per Kelas
+              </h3>
+              <span className="text-[11px] font-medium text-slate-500">
+                Sentuh / sorot batang
+              </span>
+            </div>
+
+            {loading ? (
+              <div className="flex h-52 items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-blue-700" />
+              </div>
+            ) : (
+              <InteractiveBarChart
+                items={classBars}
+                emptyText="Tambahkan kelas, mapel, dan siswa untuk melihat grafik progres."
+              />
+            )}
+          </div>
+        </section>
+
+        {/* Visual Stepper Data Master (tanpa teks panjang) */}
+        <section className="glass-card rounded-[24px] p-5">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h3 className="text-sm font-bold tracking-tight text-slate-900">
+              Kesiapan Data Master
+            </h3>
+            <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200/80">
+              {completedSteps} / {masterSteps.length}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+            {masterSteps.map((step, idx) => (
+              <Link
+                key={step.label}
+                href={step.href}
+                className="glass-subcard flex items-center gap-2.5 rounded-2xl p-3 transition hover:bg-white/90"
               >
-                {modalError && (
-                  <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/90 p-3 text-xs font-medium text-red-700">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{modalError}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Nama Lengkap <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={form.namaLengkap}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, namaLengkap: e.target.value }))
-                      }
-                      className={inputCls}
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      NIS
-                    </label>
-                    <input
-                      type="text"
-                      value={form.nis}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, nis: e.target.value }))
-                      }
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      NISN
-                    </label>
-                    <input
-                      type="text"
-                      value={form.nisn}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, nisn: e.target.value }))
-                      }
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Kelas <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      value={form.classId}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, classId: e.target.value }))
-                      }
-                      className={inputCls}
-                      required
-                    >
-                      {classes.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          Kelas {c.namaKelas} (Fase {c.fase})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        JK
-                      </label>
-                      <select
-                        value={form.jenisKelamin}
-                        onChange={(e) =>
-                          setForm((p) => ({
-                            ...p,
-                            jenisKelamin: e.target.value as Gender,
-                          }))
-                        }
-                        className={inputCls}
-                      >
-                        <option value="L">Laki-laki</option>
-                        <option value="P">Perempuan</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        Agama
-                      </label>
-                      <select
-                        value={form.agama}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, agama: e.target.value }))
-                        }
-                        className={inputCls}
-                      >
-                        {AGAMA_LIST.map((ag) => (
-                          <option key={ag} value={ag}>
-                            {ag}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Tempat Lahir
-                    </label>
-                    <input
-                      type="text"
-                      value={form.tempatLahir}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, tempatLahir: e.target.value }))
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Tanggal Lahir
-                    </label>
-                    <input
-                      type="date"
-                      value={form.tanggalLahir}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, tanggalLahir: e.target.value }))
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Nama Ayah
-                    </label>
-                    <input
-                      type="text"
-                      value={form.namaAyah}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, namaAyah: e.target.value }))
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Nama Ibu
-                    </label>
-                    <input
-                      type="text"
-                      value={form.namaIbu}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, namaIbu: e.target.value }))
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Alamat
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={form.alamat}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, alamat: e.target.value }))
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2 border-t border-slate-200/60 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => setModalOpen(false)}
-                    className="cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
+                <span
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                    step.done
+                      ? "bg-emerald-500 text-white shadow-sm"
+                      : "bg-slate-200/90 text-slate-600"
+                  }`}
+                >
+                  {step.done ? <Check className="h-3.5 w-3.5" /> : idx + 1}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-slate-800">
+                    {step.label}
+                  </p>
+                  <p
+                    className={`text-[10px] font-semibold ${
+                      step.done ? "text-emerald-600" : "text-slate-400"
+                    }`}
                   >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className={primaryBtnCls}
-                  >
-                    {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                    <span>Simpan</span>
-                  </button>
+                    {step.meta}
+                  </p>
                 </div>
-              </form>
-            </div>
+              </Link>
+            ))}
           </div>
-        )}
-
-        {/* Modal Pratinjau Import Excel */}
-        {importModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
-            <div className="flex max-h-[85dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
-              <div className="flex shrink-0 items-center justify-between border-b border-slate-200/70 px-6 py-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-sm">
-                    <FileSpreadsheet className="h-4 w-4" />
-                  </div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Pratinjau Import Excel
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setImportModalOpen(false)}
-                  className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              <div className="flex shrink-0 flex-wrap gap-2 border-b border-slate-200/60 bg-slate-50/70 px-6 py-3 text-xs">
-                <span className="rounded-full bg-white px-3 py-1 font-bold text-slate-700 ring-1 ring-slate-200">
-                  Total: {previewRows.length}
-                </span>
-                <span className="rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-700">
-                  Valid: {validImportRows.length}
-                </span>
-                <span className="rounded-full bg-red-100 px-3 py-1 font-bold text-red-700">
-                  Error: {previewRows.length - validImportRows.length}
-                </span>
-              </div>
-
-              <div className="flex-1 overflow-y-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 border-b border-slate-200/70 bg-slate-50/95 text-[11px] font-bold tracking-wider text-slate-500 uppercase backdrop-blur">
-                    <tr>
-                      <th className="px-4 py-2.5">Baris</th>
-                      <th className="px-4 py-2.5">NISN</th>
-                      <th className="px-4 py-2.5">Nama</th>
-                      <th className="px-4 py-2.5">Kelas</th>
-                      <th className="px-4 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {previewRows.map((row) => (
-                      <tr
-                        key={row.rowNum}
-                        className={row.error ? "bg-red-50/60" : ""}
-                      >
-                        <td className="px-4 py-2.5 font-mono text-slate-500">
-                          {row.rowNum}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono">
-                          {row.displayNisn}
-                        </td>
-                        <td className="px-4 py-2.5 font-semibold text-slate-800">
-                          {row.displayNama}
-                        </td>
-                        <td className="px-4 py-2.5">{row.displayKelas}</td>
-                        <td className="px-4 py-2.5">
-                          {row.error ? (
-                            <span className="font-semibold text-red-600">
-                              {row.error}
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
-                              Siap
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex shrink-0 justify-end gap-2 border-t border-slate-200/60 px-6 py-4">
-                <button
-                  type="button"
-                  onClick={() => setImportModalOpen(false)}
-                  className="cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmImport}
-                  disabled={importing || validImportRows.length === 0}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-500 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {importing && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>Impor {validImportRows.length} Valid</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <FloatingToast toast={toast} onClose={clearToast} />
+        </section>
       </DashboardLayout>
     </ProtectedRoute>
   );

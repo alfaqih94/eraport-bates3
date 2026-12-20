@@ -5,6 +5,7 @@ import {
   useState,
   useRef,
   useMemo,
+  useCallback,
   FormEvent,
   ChangeEvent,
 } from "react";
@@ -21,6 +22,7 @@ import * as XLSX from "xlsx";
 import { db } from "@/lib/firebase";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
+import FloatingToast, { useToast } from "@/components/FloatingToast";
 import { ClassData, Gender, StudentData } from "@/types";
 import {
   Plus,
@@ -28,7 +30,6 @@ import {
   Trash2,
   X,
   Loader2,
-  CheckCircle2,
   AlertCircle,
   Search,
   Download,
@@ -113,6 +114,12 @@ function getColumnValue(
 }
 
 export default function SiswaPage() {
+  const { toast, showToast, clearToast } = useToast();
+  const showToastRef = useRef(showToast);
+  useEffect(() => {
+    showToastRef.current = showToast;
+  }, [showToast]);
+
   const [students, setStudents] = useState<StudentData[]>([]);
   const [classes, setClasses] = useState<ClassData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -133,12 +140,7 @@ export default function SiswaPage() {
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [notice, setNotice] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       const [studentsSnap, classesSnap] = await Promise.all([
         getDocs(collection(db, "students")),
@@ -165,9 +167,9 @@ export default function SiswaPage() {
       setStudents(studentList);
     } catch (err) {
       console.error(err);
-      setNotice({ type: "error", text: "Gagal memuat data siswa." });
+      showToastRef.current("error", "Gagal memuat data siswa.");
     }
-  };
+  }, []);
 
   useEffect(() => {
     async function init() {
@@ -175,7 +177,7 @@ export default function SiswaPage() {
       setLoading(false);
     }
     init();
-  }, []);
+  }, [fetchData]);
 
   const classMap = useMemo(
     () => new Map(classes.map((c) => [c.id, c.namaKelas])),
@@ -207,10 +209,7 @@ export default function SiswaPage() {
 
   const openCreateModal = () => {
     if (classes.length === 0) {
-      setNotice({
-        type: "error",
-        text: "Buat minimal 1 Data Kelas terlebih dahulu.",
-      });
+      showToast("error", "Buat minimal 1 Data Kelas terlebih dahulu.");
       return;
     }
     setEditingStudent(null);
@@ -244,29 +243,35 @@ export default function SiswaPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setModalError(null);
-    setNotice(null);
 
     if (!form.namaLengkap.trim() || !form.classId) {
       setModalError("Nama lengkap dan Kelas wajib diisi.");
       return;
     }
 
-    setSubmitting(true);
-    try {
-      const payload: StudentForm = {
-        nis: form.nis.trim(),
-        nisn: form.nisn.trim(),
-        namaLengkap: form.namaLengkap.trim(),
-        jenisKelamin: form.jenisKelamin,
-        tempatLahir: form.tempatLahir.trim(),
-        tanggalLahir: form.tanggalLahir.trim(),
-        agama: form.agama,
-        alamat: form.alamat.trim(),
-        namaAyah: form.namaAyah.trim(),
-        namaIbu: form.namaIbu.trim(),
-        classId: form.classId,
-      };
+    const payload: StudentForm = {
+      nis: form.nis.trim(),
+      nisn: form.nisn.trim(),
+      namaLengkap: form.namaLengkap.trim(),
+      jenisKelamin: form.jenisKelamin,
+      tempatLahir: form.tempatLahir.trim(),
+      tanggalLahir: form.tanggalLahir.trim(),
+      agama: form.agama,
+      alamat: form.alamat.trim(),
+      namaAyah: form.namaAyah.trim(),
+      namaIbu: form.namaIbu.trim(),
+      classId: form.classId,
+    };
 
+    setSubmitting(true);
+    showToast(
+      "loading",
+      editingStudent
+        ? `Memperbarui data ${payload.namaLengkap}...`
+        : `Menyimpan siswa ${payload.namaLengkap}...`,
+    );
+
+    try {
       if (editingStudent) {
         await updateDoc(doc(db, "students", editingStudent.id), payload);
       } else {
@@ -274,16 +279,18 @@ export default function SiswaPage() {
       }
 
       setModalOpen(false);
-      setNotice({
-        type: "success",
-        text: editingStudent
+      showToast(
+        "success",
+        editingStudent
           ? `Data ${payload.namaLengkap} berhasil diperbarui.`
           : `Siswa ${payload.namaLengkap} berhasil ditambahkan.`,
-      });
+      );
       await fetchData();
     } catch (err) {
       console.error(err);
-      setModalError("Gagal menyimpan data siswa.");
+      const errMsg = "Gagal menyimpan data siswa.";
+      setModalError(errMsg);
+      showToast("error", errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -291,16 +298,15 @@ export default function SiswaPage() {
 
   const handleDelete = async (s: StudentData) => {
     if (!window.confirm(`Hapus siswa "${s.namaLengkap}"?`)) return;
+
+    showToast("loading", `Menghapus siswa ${s.namaLengkap}...`);
     try {
       await deleteDoc(doc(db, "students", s.id));
-      setNotice({
-        type: "success",
-        text: `Siswa ${s.namaLengkap} berhasil dihapus.`,
-      });
+      showToast("success", `Siswa ${s.namaLengkap} berhasil dihapus.`);
       await fetchData();
     } catch (err) {
       console.error(err);
-      setNotice({ type: "error", text: "Gagal menghapus data siswa." });
+      showToast("error", "Gagal menghapus data siswa.");
     }
   };
 
@@ -378,6 +384,7 @@ export default function SiswaPage() {
     XLSX.utils.book_append_sheet(wb, wsData, "Data Siswa");
     XLSX.utils.book_append_sheet(wb, wsPetunjuk, "Petunjuk");
     XLSX.writeFile(wb, "Template_Siswa_ERAPORT_BATES3.xlsx");
+    showToast("success", "Template Excel berhasil diunduh.");
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -385,10 +392,10 @@ export default function SiswaPage() {
     if (!file) return;
 
     if (classes.length === 0) {
-      setNotice({
-        type: "error",
-        text: "Buat minimal 1 Data Kelas terlebih dahulu sebelum mengimpor siswa.",
-      });
+      showToast(
+        "error",
+        "Buat minimal 1 Data Kelas terlebih dahulu sebelum mengimpor siswa.",
+      );
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
@@ -485,14 +492,13 @@ export default function SiswaPage() {
         });
 
         setPreviewRows(parsed);
-        setNotice(null);
         setImportModalOpen(true);
       } catch (err) {
         console.error(err);
-        setNotice({
-          type: "error",
-          text: "File Excel tidak dapat dibaca. Gunakan format .xlsx, .xls, atau .csv.",
-        });
+        showToast(
+          "error",
+          "File Excel tidak dapat dibaca. Gunakan format .xlsx, .xls, atau .csv.",
+        );
       } finally {
         if (fileInputRef.current) fileInputRef.current.value = "";
       }
@@ -506,10 +512,18 @@ export default function SiswaPage() {
 
   const handleConfirmImport = async () => {
     if (validImportRows.length === 0) return;
+
+    const total = validImportRows.length;
+    let imported = 0;
     setImporting(true);
+    showToast("loading", `Mengimpor 0/${total} data siswa...`, {
+      title: "Mengirim Data Excel",
+      progress: 5,
+    });
+
     try {
       const CHUNK_SIZE = 400;
-      for (let i = 0; i < validImportRows.length; i += CHUNK_SIZE) {
+      for (let i = 0; i < total; i += CHUNK_SIZE) {
         const batch = writeBatch(db);
         const slice = validImportRows.slice(i, i + CHUNK_SIZE);
         for (const item of slice) {
@@ -517,21 +531,20 @@ export default function SiswaPage() {
           batch.set(ref, item.data);
         }
         await batch.commit();
+        imported += slice.length;
+        showToast("loading", `Mengimpor ${imported}/${total} data siswa...`, {
+          title: "Mengirim Data Excel",
+          progress: Math.round((imported / total) * 100),
+        });
       }
 
       setImportModalOpen(false);
       setPreviewRows([]);
-      setNotice({
-        type: "success",
-        text: `Berhasil mengimpor ${validImportRows.length} data siswa.`,
-      });
+      showToast("success", `Berhasil mengimpor ${total} data siswa.`);
       await fetchData();
     } catch (err) {
       console.error(err);
-      setNotice({
-        type: "error",
-        text: "Terjadi kesalahan saat menyimpan data impor.",
-      });
+      showToast("error", "Terjadi kesalahan saat menyimpan data impor.");
     } finally {
       setImporting(false);
     }
@@ -539,565 +552,556 @@ export default function SiswaPage() {
 
   return (
     <ProtectedRoute allowedRoles={["admin"]}>
-      <DashboardLayout title="Data Siswa">
-        {notice && (
-          <div
-            className={`glass-subcard mb-5 flex items-start justify-between gap-2 rounded-2xl p-3.5 text-sm ${
-              notice.type === "success"
-                ? "border-emerald-200/80 bg-emerald-50/80 text-emerald-800"
-                : "border-red-200/80 bg-red-50/80 text-red-700"
-            }`}
-          >
-            <div className="flex items-start gap-2.5">
-              {notice.type === "success" ? (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-              ) : (
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-              )}
-              <span className="font-medium">{notice.text}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              className="cursor-pointer rounded-lg p-0.5 text-slate-400 hover:bg-white/60 hover:text-slate-600"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
+      <>
+        <DashboardLayout title="Data Siswa">
+          {/* Toolbar & Stat Chips */}
+          <section className="glass-card mb-5 space-y-3 rounded-[24px] p-4">
+            <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+              <div className="flex flex-1 flex-col gap-2.5 sm:flex-row">
+                <div className="relative max-w-xs flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Cari nama, NIS, NISN..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className={`${inputCls} pl-10`}
+                  />
+                </div>
 
-        {/* Toolbar & Stat Chips */}
-        <section className="glass-card mb-5 space-y-3 rounded-[24px] p-4">
-          <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
-            <div className="flex flex-1 flex-col gap-2.5 sm:flex-row">
-              <div className="relative max-w-xs flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Cari nama, NIS, NISN..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className={`${inputCls} pl-10`}
-                />
+                <select
+                  value={filterClass}
+                  onChange={(e) => setFilterClass(e.target.value)}
+                  className={`${inputCls} sm:w-48`}
+                >
+                  <option value="all">Semua Kelas ({students.length})</option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Kelas {c.namaKelas}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <select
-                value={filterClass}
-                onChange={(e) => setFilterClass(e.target.value)}
-                className={`${inputCls} sm:w-48`}
-              >
-                <option value="all">Semua Kelas ({students.length})</option>
-                {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    Kelas {c.namaKelas}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleDownloadTemplate}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/90 bg-white/80 px-3.5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-white"
-              >
-                <Download className="h-4 w-4" />
-                <span>Template</span>
-              </button>
-
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-500 hover:to-teal-500">
-                <Upload className="h-4 w-4" />
-                <span>Import Excel</span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </label>
-
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className={primaryBtnCls}
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tambah</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/75 px-3 py-1 text-[11px] font-bold text-slate-800 shadow-sm">
-              <GraduationCap className="h-3.5 w-3.5 text-blue-700" />
-              {filteredStudents.length} Siswa
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/70 bg-blue-50/80 px-3 py-1 text-[11px] font-bold text-blue-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />L :{" "}
-              {genderCounts.male}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200/70 bg-rose-50/80 px-3 py-1 text-[11px] font-bold text-rose-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />P :{" "}
-              {genderCounts.female}
-            </span>
-          </div>
-        </section>
-
-        {/* Tabel Siswa */}
-        <section className="glass-card overflow-hidden rounded-[24px]">
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
-              <Loader2 className="h-5 w-5 animate-spin text-blue-700" />
-              <span>Memuat data siswa...</span>
-            </div>
-          ) : filteredStudents.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 p-12 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/80 text-slate-400 ring-1 ring-slate-200/80">
-                <GraduationCap className="h-6 w-6" />
-              </div>
-              <p className="text-sm font-semibold text-slate-700">
-                Belum ada data siswa
-              </p>
-              <div className="flex flex-wrap justify-center gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={handleDownloadTemplate}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/90 bg-white/80 px-3.5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-white"
                 >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Template Excel</span>
+                  <Download className="h-4 w-4" />
+                  <span>Template</span>
                 </button>
+
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-500 hover:to-teal-500">
+                  <Upload className="h-4 w-4" />
+                  <span>Import Excel</span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                </label>
+
                 <button
                   type="button"
                   onClick={openCreateModal}
                   className={primaryBtnCls}
                 >
                   <Plus className="h-4 w-4" />
-                  <span>Tambah Siswa</span>
+                  <span>Tambah</span>
                 </button>
               </div>
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200/60 bg-white/45 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
-                  <tr>
-                    <th className="px-5 py-3.5">Nama Lengkap</th>
-                    <th className="px-4 py-3.5">NIS / NISN</th>
-                    <th className="px-4 py-3.5">JK</th>
-                    <th className="px-4 py-3.5">Kelas</th>
-                    <th className="px-4 py-3.5">TTL</th>
-                    <th className="px-5 py-3.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/50">
-                  {filteredStudents.map((s) => {
-                    const isMale = s.jenisKelamin === "L";
-                    return (
-                      <tr key={s.id} className="transition hover:bg-white/65">
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-3">
-                            <div
-                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ring-1 ring-white ${
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/75 px-3 py-1 text-[11px] font-bold text-slate-800 shadow-sm">
+                <GraduationCap className="h-3.5 w-3.5 text-blue-700" />
+                {filteredStudents.length} Siswa
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/70 bg-blue-50/80 px-3 py-1 text-[11px] font-bold text-blue-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />L :{" "}
+                {genderCounts.male}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200/70 bg-rose-50/80 px-3 py-1 text-[11px] font-bold text-rose-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />P :{" "}
+                {genderCounts.female}
+              </span>
+            </div>
+          </section>
+
+          {/* Tabel Siswa */}
+          <section className="glass-card overflow-hidden rounded-[24px]">
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+                <Loader2 className="h-5 w-5 animate-spin text-blue-700" />
+                <span>Memuat data siswa...</span>
+              </div>
+            ) : filteredStudents.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 p-12 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/80 text-slate-400 ring-1 ring-slate-200/80">
+                  <GraduationCap className="h-6 w-6" />
+                </div>
+                <p className="text-sm font-semibold text-slate-700">
+                  Belum ada data siswa
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadTemplate}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Template Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className={primaryBtnCls}
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Tambah Siswa</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200/60 bg-white/45 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+                    <tr>
+                      <th className="px-5 py-3.5">Nama Lengkap</th>
+                      <th className="px-4 py-3.5">NIS / NISN</th>
+                      <th className="px-4 py-3.5">JK</th>
+                      <th className="px-4 py-3.5">Kelas</th>
+                      <th className="px-4 py-3.5">TTL</th>
+                      <th className="px-5 py-3.5 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/50">
+                    {filteredStudents.map((s) => {
+                      const isMale = s.jenisKelamin === "L";
+                      return (
+                        <tr key={s.id} className="transition hover:bg-white/65">
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <div
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ring-1 ring-white ${
+                                  isMale
+                                    ? "bg-blue-100 text-blue-800"
+                                    : "bg-rose-100 text-rose-700"
+                                }`}
+                              >
+                                {(s.namaLengkap || "S").charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-slate-900">
+                                  {s.namaLengkap}
+                                </p>
+                                <p className="text-[11px] font-medium text-slate-400">
+                                  {s.agama}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
+                            <div className="font-semibold text-slate-700">
+                              {s.nis || "-"}
+                            </div>
+                            <div className="text-slate-400">
+                              {s.nisn || "-"}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span
+                              className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
                                 isMale
-                                  ? "bg-blue-100 text-blue-800"
-                                  : "bg-rose-100 text-rose-700"
+                                  ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80"
+                                  : "bg-rose-50 text-rose-700 ring-1 ring-rose-200/80"
                               }`}
                             >
-                              {(s.namaLengkap || "S").charAt(0).toUpperCase()}
+                              {s.jenisKelamin}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span className="inline-flex rounded-lg bg-white/85 px-2.5 py-1 text-xs font-bold text-slate-800 ring-1 ring-slate-200/80">
+                              {classMap.get(s.classId) || "-"}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 text-xs text-slate-600">
+                            {s.tempatLahir || "-"}
+                            {s.tanggalLahir ? `, ${s.tanggalLahir}` : ""}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(s)}
+                                className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-blue-50 hover:text-blue-700"
+                                title="Edit Siswa"
+                                aria-label={`Edit ${s.namaLengkap}`}
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(s)}
+                                className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
+                                title="Hapus Siswa"
+                                aria-label={`Hapus ${s.namaLengkap}`}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
                             </div>
-                            <div className="min-w-0">
-                              <p className="truncate font-semibold text-slate-900">
-                                {s.namaLengkap}
-                              </p>
-                              <p className="text-[11px] font-medium text-slate-400">
-                                {s.agama}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
-                          <div className="font-semibold text-slate-700">
-                            {s.nis || "-"}
-                          </div>
-                          <div className="text-slate-400">{s.nisn || "-"}</div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span
-                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
-                              isMale
-                                ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80"
-                                : "bg-rose-50 text-rose-700 ring-1 ring-rose-200/80"
-                            }`}
-                          >
-                            {s.jenisKelamin}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span className="inline-flex rounded-lg bg-white/85 px-2.5 py-1 text-xs font-bold text-slate-800 ring-1 ring-slate-200/80">
-                            {classMap.get(s.classId) || "-"}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 text-xs text-slate-600">
-                          {s.tempatLahir || "-"}
-                          {s.tanggalLahir ? `, ${s.tanggalLahir}` : ""}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(s)}
-                              className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-blue-50 hover:text-blue-700"
-                              title="Edit Siswa"
-                              aria-label={`Edit ${s.namaLengkap}`}
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(s)}
-                              className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
-                              title="Hapus Siswa"
-                              aria-label={`Hapus ${s.namaLengkap}`}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        {/* Modal Tambah / Edit Manual */}
-        {modalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
-            <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
-              <div className="flex shrink-0 items-center justify-between border-b border-slate-200/70 px-6 py-4">
-                <h3 className="text-base font-bold text-slate-900">
-                  {editingStudent ? "Edit Data Siswa" : "Tambah Siswa Baru"}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X className="h-5 w-5" />
-                </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
+            )}
+          </section>
 
-              <form
-                onSubmit={handleSubmit}
-                className="space-y-4 overflow-y-auto p-6"
-              >
-                {modalError && (
-                  <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/90 p-3 text-xs font-medium text-red-700">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{modalError}</span>
-                  </div>
-                )}
+          {/* Modal Tambah / Edit Manual */}
+          {modalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
+              <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
+                <div className="flex shrink-0 items-center justify-between border-b border-slate-200/70 px-6 py-4">
+                  <h3 className="text-base font-bold text-slate-900">
+                    {editingStudent ? "Edit Data Siswa" : "Tambah Siswa Baru"}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Nama Lengkap <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={form.namaLengkap}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, namaLengkap: e.target.value }))
-                      }
-                      className={inputCls}
-                      required
-                    />
-                  </div>
+                <form
+                  onSubmit={handleSubmit}
+                  className="space-y-4 overflow-y-auto p-6"
+                >
+                  {modalError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/90 p-3 text-xs font-medium text-red-700">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{modalError}</span>
+                    </div>
+                  )}
 
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      NIS
-                    </label>
-                    <input
-                      type="text"
-                      value={form.nis}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, nis: e.target.value }))
-                      }
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      NISN
-                    </label>
-                    <input
-                      type="text"
-                      value={form.nisn}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, nisn: e.target.value }))
-                      }
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Kelas <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      value={form.classId}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, classId: e.target.value }))
-                      }
-                      className={inputCls}
-                      required
-                    >
-                      {classes.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          Kelas {c.namaKelas} (Fase {c.fase})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
                       <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        JK
+                        Nama Lengkap <span className="text-red-500">*</span>
                       </label>
-                      <select
-                        value={form.jenisKelamin}
+                      <input
+                        type="text"
+                        value={form.namaLengkap}
                         onChange={(e) =>
                           setForm((p) => ({
                             ...p,
-                            jenisKelamin: e.target.value as Gender,
+                            namaLengkap: e.target.value,
                           }))
                         }
                         className={inputCls}
-                      >
-                        <option value="L">Laki-laki</option>
-                        <option value="P">Perempuan</option>
-                      </select>
+                        required
+                      />
                     </div>
+
                     <div>
                       <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        Agama
+                        NIS
+                      </label>
+                      <input
+                        type="text"
+                        value={form.nis}
+                        onChange={(e) =>
+                          setForm((p) => ({ ...p, nis: e.target.value }))
+                        }
+                        className={`${inputCls} font-mono`}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                        NISN
+                      </label>
+                      <input
+                        type="text"
+                        value={form.nisn}
+                        onChange={(e) =>
+                          setForm((p) => ({ ...p, nisn: e.target.value }))
+                        }
+                        className={`${inputCls} font-mono`}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                        Kelas <span className="text-red-500">*</span>
                       </label>
                       <select
-                        value={form.agama}
+                        value={form.classId}
                         onChange={(e) =>
-                          setForm((p) => ({ ...p, agama: e.target.value }))
+                          setForm((p) => ({ ...p, classId: e.target.value }))
                         }
                         className={inputCls}
+                        required
                       >
-                        {AGAMA_LIST.map((ag) => (
-                          <option key={ag} value={ag}>
-                            {ag}
+                        {classes.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            Kelas {c.namaKelas} (Fase {c.fase})
                           </option>
                         ))}
                       </select>
                     </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          JK
+                        </label>
+                        <select
+                          value={form.jenisKelamin}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              jenisKelamin: e.target.value as Gender,
+                            }))
+                          }
+                          className={inputCls}
+                        >
+                          <option value="L">Laki-laki</option>
+                          <option value="P">Perempuan</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Agama
+                        </label>
+                        <select
+                          value={form.agama}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, agama: e.target.value }))
+                          }
+                          className={inputCls}
+                        >
+                          {AGAMA_LIST.map((ag) => (
+                            <option key={ag} value={ag}>
+                              {ag}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                        Tempat Lahir
+                      </label>
+                      <input
+                        type="text"
+                        value={form.tempatLahir}
+                        onChange={(e) =>
+                          setForm((p) => ({
+                            ...p,
+                            tempatLahir: e.target.value,
+                          }))
+                        }
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                        Tanggal Lahir
+                      </label>
+                      <input
+                        type="date"
+                        value={form.tanggalLahir}
+                        onChange={(e) =>
+                          setForm((p) => ({
+                            ...p,
+                            tanggalLahir: e.target.value,
+                          }))
+                        }
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                        Nama Ayah
+                      </label>
+                      <input
+                        type="text"
+                        value={form.namaAyah}
+                        onChange={(e) =>
+                          setForm((p) => ({ ...p, namaAyah: e.target.value }))
+                        }
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                        Nama Ibu
+                      </label>
+                      <input
+                        type="text"
+                        value={form.namaIbu}
+                        onChange={(e) =>
+                          setForm((p) => ({ ...p, namaIbu: e.target.value }))
+                        }
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                        Alamat
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={form.alamat}
+                        onChange={(e) =>
+                          setForm((p) => ({ ...p, alamat: e.target.value }))
+                        }
+                        className={inputCls}
+                      />
+                    </div>
                   </div>
 
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Tempat Lahir
-                    </label>
-                    <input
-                      type="text"
-                      value={form.tempatLahir}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, tempatLahir: e.target.value }))
-                      }
-                      className={inputCls}
-                    />
+                  <div className="flex justify-end gap-2 border-t border-slate-200/60 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => setModalOpen(false)}
+                      className="cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className={primaryBtnCls}
+                    >
+                      {submitting && (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      )}
+                      <span>Simpan</span>
+                    </button>
                   </div>
+                </form>
+              </div>
+            </div>
+          )}
 
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Tanggal Lahir
-                    </label>
-                    <input
-                      type="date"
-                      value={form.tanggalLahir}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, tanggalLahir: e.target.value }))
-                      }
-                      className={inputCls}
-                    />
+          {/* Modal Pratinjau Import Excel */}
+          {importModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
+              <div className="flex max-h-[85dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
+                <div className="flex shrink-0 items-center justify-between border-b border-slate-200/70 px-6 py-4">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-sm">
+                      <FileSpreadsheet className="h-4 w-4" />
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900">
+                      Pratinjau Import Excel
+                    </h3>
                   </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Nama Ayah
-                    </label>
-                    <input
-                      type="text"
-                      value={form.namaAyah}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, namaAyah: e.target.value }))
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Nama Ibu
-                    </label>
-                    <input
-                      type="text"
-                      value={form.namaIbu}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, namaIbu: e.target.value }))
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                      Alamat
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={form.alamat}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, alamat: e.target.value }))
-                      }
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2 border-t border-slate-200/60 pt-3">
                   <button
                     type="button"
-                    onClick={() => setModalOpen(false)}
+                    onClick={() => setImportModalOpen(false)}
+                    className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap gap-2 border-b border-slate-200/60 bg-slate-50/70 px-6 py-3 text-xs">
+                  <span className="rounded-full bg-white px-3 py-1 font-bold text-slate-700 ring-1 ring-slate-200">
+                    Total: {previewRows.length}
+                  </span>
+                  <span className="rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-700">
+                    Valid: {validImportRows.length}
+                  </span>
+                  <span className="rounded-full bg-red-100 px-3 py-1 font-bold text-red-700">
+                    Error: {previewRows.length - validImportRows.length}
+                  </span>
+                </div>
+
+                <div className="flex-1 overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 border-b border-slate-200/70 bg-slate-50/95 text-[11px] font-bold tracking-wider text-slate-500 uppercase backdrop-blur">
+                      <tr>
+                        <th className="px-4 py-2.5">Baris</th>
+                        <th className="px-4 py-2.5">NISN</th>
+                        <th className="px-4 py-2.5">Nama</th>
+                        <th className="px-4 py-2.5">Kelas</th>
+                        <th className="px-4 py-2.5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {previewRows.map((row) => (
+                        <tr
+                          key={row.rowNum}
+                          className={row.error ? "bg-red-50/60" : ""}
+                        >
+                          <td className="px-4 py-2.5 font-mono text-slate-500">
+                            {row.rowNum}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono">
+                            {row.displayNisn}
+                          </td>
+                          <td className="px-4 py-2.5 font-semibold text-slate-800">
+                            {row.displayNama}
+                          </td>
+                          <td className="px-4 py-2.5">{row.displayKelas}</td>
+                          <td className="px-4 py-2.5">
+                            {row.error ? (
+                              <span className="font-semibold text-red-600">
+                                {row.error}
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
+                                Siap
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex shrink-0 justify-end gap-2 border-t border-slate-200/60 px-6 py-4">
+                  <button
+                    type="button"
+                    onClick={() => setImportModalOpen(false)}
                     className="cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
                   >
                     Batal
                   </button>
                   <button
-                    type="submit"
-                    disabled={submitting}
-                    className={primaryBtnCls}
+                    type="button"
+                    onClick={handleConfirmImport}
+                    disabled={importing || validImportRows.length === 0}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-500 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                    <span>Simpan</span>
+                    {importing && <Loader2 className="h-4 w-4 animate-spin" />}
+                    <span>Impor {validImportRows.length} Valid</span>
                   </button>
                 </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* Modal Pratinjau Import Excel */}
-        {importModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
-            <div className="flex max-h-[85dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
-              <div className="flex shrink-0 items-center justify-between border-b border-slate-200/70 px-6 py-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-sm">
-                    <FileSpreadsheet className="h-4 w-4" />
-                  </div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Pratinjau Import Excel
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setImportModalOpen(false)}
-                  className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              <div className="flex shrink-0 flex-wrap gap-2 border-b border-slate-200/60 bg-slate-50/70 px-6 py-3 text-xs">
-                <span className="rounded-full bg-white px-3 py-1 font-bold text-slate-700 ring-1 ring-slate-200">
-                  Total: {previewRows.length}
-                </span>
-                <span className="rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-700">
-                  Valid: {validImportRows.length}
-                </span>
-                <span className="rounded-full bg-red-100 px-3 py-1 font-bold text-red-700">
-                  Error: {previewRows.length - validImportRows.length}
-                </span>
-              </div>
-
-              <div className="flex-1 overflow-y-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 border-b border-slate-200/70 bg-slate-50/95 text-[11px] font-bold tracking-wider text-slate-500 uppercase backdrop-blur">
-                    <tr>
-                      <th className="px-4 py-2.5">Baris</th>
-                      <th className="px-4 py-2.5">NISN</th>
-                      <th className="px-4 py-2.5">Nama</th>
-                      <th className="px-4 py-2.5">Kelas</th>
-                      <th className="px-4 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {previewRows.map((row) => (
-                      <tr
-                        key={row.rowNum}
-                        className={row.error ? "bg-red-50/60" : ""}
-                      >
-                        <td className="px-4 py-2.5 font-mono text-slate-500">
-                          {row.rowNum}
-                        </td>
-                        <td className="px-4 py-2.5 font-mono">
-                          {row.displayNisn}
-                        </td>
-                        <td className="px-4 py-2.5 font-semibold text-slate-800">
-                          {row.displayNama}
-                        </td>
-                        <td className="px-4 py-2.5">{row.displayKelas}</td>
-                        <td className="px-4 py-2.5">
-                          {row.error ? (
-                            <span className="font-semibold text-red-600">
-                              {row.error}
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
-                              Siap
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex shrink-0 justify-end gap-2 border-t border-slate-200/60 px-6 py-4">
-                <button
-                  type="button"
-                  onClick={() => setImportModalOpen(false)}
-                  className="cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmImport}
-                  disabled={importing || validImportRows.length === 0}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-500 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {importing && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>Impor {validImportRows.length} Valid</span>
-                </button>
               </div>
             </div>
-          </div>
-        )}
-      </DashboardLayout>
+          )}
+        </DashboardLayout>
+
+        <FloatingToast toast={toast} onClose={clearToast} />
+      </>
     </ProtectedRoute>
   );
 }

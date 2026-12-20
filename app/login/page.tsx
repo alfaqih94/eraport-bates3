@@ -121,7 +121,7 @@ export default function LoginPage() {
 
   if (loading) {
     return (
-      <div className="relative flex min-h-screen min-h-[100dvh] items-center justify-center overflow-hidden bg-gradient-to-br from-slate-100 via-blue-50/80 to-indigo-100/70">
+      <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-gradient-to-br from-slate-100 via-blue-50/80 to-indigo-100/70">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-blue-300/35 blur-3xl"
@@ -138,7 +138,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-screen min-h-[100dvh] flex-col overflow-x-hidden bg-gradient-to-br from-slate-100 via-blue-50/75 to-indigo-100/65 text-slate-900">
+    <main className="relative flex min-h-[100dvh] flex-col justify-between overflow-x-hidden bg-gradient-to-br from-slate-100 via-blue-50/75 to-indigo-100/65 text-slate-900">
       {/* Latar Ambient & Tekstur Halus untuk Efek Refraksi Kaca */}
       <div
         aria-hidden="true"
@@ -151,8 +151,8 @@ export default function LoginPage() {
       </div>
 
       {/* Area Utama Kartu Login */}
-      <div className="relative z-10 flex w-full flex-1 items-center justify-center px-4 py-10 sm:px-6">
-        <div className="relative w-full max-w-[420px] rounded-[28px] border border-white/85 bg-white/55 p-7 shadow-[0_28px_70px_-18px_rgba(15,23,42,0.16),0_8px_24px_-12px_rgba(30,58,138,0.08),inset_0_1px_0_0_rgba(255,255,255,0.95)] backdrop-blur-2xl sm:p-9">
+      <div className="relative z-10 flex w-full flex-1 items-center justify-center px-4 py-2 sm:px-6 sm:py-3">
+        <div className="relative w-full max-w-[420px] rounded-[26px] border border-white/85 bg-white/55 p-5 shadow-[0_28px_70px_-18px_rgba(15,23,42,0.16),0_8px_24px_-12px_rgba(30,58,138,0.08),inset_0_1px_0_0_rgba(255,255,255,0.95)] backdrop-blur-2xl sm:px-7 sm:py-5">
           {/* Kilau Halus pada Sisi Atas Kaca */}
           <div
             aria-hidden="true"
@@ -161,27 +161,27 @@ export default function LoginPage() {
 
           {/* Identitas Aplikasi */}
           <div className="text-center">
-            <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-blue-700 text-white shadow-[0_14px_30px_-8px_rgba(30,58,138,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] ring-4 ring-white/75">
-              <School className="h-7 w-7" />
+            <div className="mx-auto mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-blue-700 text-white shadow-[0_14px_30px_-8px_rgba(30,58,138,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] ring-4 ring-white/75">
+              <School className="h-6 w-6" />
             </div>
 
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-[22px]">
+            <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
               e-Raport UPTD SDN BATES 3
             </h1>
-            <p className="mt-1.5 text-xs font-medium tracking-wide text-slate-500">
+            <p className="mt-0.5 text-xs font-medium tracking-wide text-slate-500">
               Sistem e-Raport Kurikulum Merdeka
             </p>
           </div>
 
           {/* Pemisah Halus */}
-          <div className="my-6 h-px w-full bg-gradient-to-r from-transparent via-slate-300/75 to-transparent" />
+          <div className="my-3.5 h-px w-full bg-gradient-to-r from-transparent via-slate-300/75 to-transparent" />
 
           {/* Pengantar Form */}
-          <div className="mb-5">
-            <h2 className="text-base font-semibold tracking-tight text-slate-800">
+          <div className="mb-3">
+            <h2 className="text-sm font-semibold tracking-tight text-slate-800">
               Masuk ke Akun Anda
             </h2>
-            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+            <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
               Gunakan email dan kata sandi dari Operator / Admin Sekolah.
             </p>
           </div>
@@ -191,7 +191,7 @@ export default function LoginPage() {
             <div
               role="alert"
               aria-live="polite"
-              className="mb-5 flex items-start gap-2.5 rounded-2xl border border-red-300/60 bg-red-50/75 p-3.5 text-xs leading-relaxed text-red-700 shadow-sm backdrop-blur-md"
+              className="mb-3 flex items-start gap-2 rounded-2xl border border-red-300/60 bg-red-50/75 p-2.5 text-xs leading-relaxed text-red-700 shadow-sm backdrop-blur-md"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
               <span>{errorMsg}</span>
@@ -199,11 +199,11 @@ export default function LoginPage() {
           )}
 
           {/* Form Login */}
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-3">
             <div>
               <label
                 htmlFor="email"
-                className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700"
+                className="mb-1 block text-xs font-semibold tracking-wide text-slate-700"
               >
                 Alamat Email
               </label>
@@ -217,7 +217,7 @@ export default function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={submitting}
-                  className="w-full rounded-2xl border border-white/90 bg-white/65 py-3 pr-4 pl-10 text-sm text-slate-900 shadow-[inset_0_1px_2px_rgba(15,23,42,0.04)] ring-1 ring-slate-200/80 placeholder:text-slate-400 transition hover:bg-white/80 focus:border-blue-500/40 focus:bg-white/95 focus:ring-2 focus:ring-blue-600/30 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100/70"
+                  className="w-full rounded-2xl border border-white/90 bg-white/65 py-2.5 pr-4 pl-10 text-sm text-slate-900 shadow-[inset_0_1px_2px_rgba(15,23,42,0.04)] ring-1 ring-slate-200/80 placeholder:text-slate-400 transition hover:bg-white/80 focus:border-blue-500/40 focus:bg-white/95 focus:ring-2 focus:ring-blue-600/30 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100/70"
                 />
               </div>
             </div>
@@ -225,7 +225,7 @@ export default function LoginPage() {
             <div>
               <label
                 htmlFor="password"
-                className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-700"
+                className="mb-1 block text-xs font-semibold tracking-wide text-slate-700"
               >
                 Kata Sandi
               </label>
@@ -239,7 +239,7 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={submitting}
-                  className="w-full rounded-2xl border border-white/90 bg-white/65 py-3 pr-11 pl-10 text-sm text-slate-900 shadow-[inset_0_1px_2px_rgba(15,23,42,0.04)] ring-1 ring-slate-200/80 placeholder:text-slate-400 transition hover:bg-white/80 focus:border-blue-500/40 focus:bg-white/95 focus:ring-2 focus:ring-blue-600/30 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100/70"
+                  className="w-full rounded-2xl border border-white/90 bg-white/65 py-2.5 pr-11 pl-10 text-sm text-slate-900 shadow-[inset_0_1px_2px_rgba(15,23,42,0.04)] ring-1 ring-slate-200/80 placeholder:text-slate-400 transition hover:bg-white/80 focus:border-blue-500/40 focus:bg-white/95 focus:ring-2 focus:ring-blue-600/30 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100/70"
                 />
                 <button
                   type="button"
@@ -260,26 +260,28 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-slate-900 via-blue-900 to-blue-800 px-4 py-3 text-sm font-semibold text-white shadow-[0_14px_28px_-10px_rgba(15,23,42,0.5),inset_0_1px_0_rgba(255,255,255,0.2)] transition hover:from-slate-800 hover:via-blue-800 hover:to-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-65"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Memverifikasi Akun</span>
-                </>
-              ) : (
-                <>
-                  <LogIn className="h-4 w-4" />
-                  <span>Masuk</span>
-                </>
-              )}
-            </button>
+            <div className="pt-1">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-slate-900 via-blue-900 to-blue-800 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_14px_28px_-10px_rgba(15,23,42,0.5),inset_0_1px_0_rgba(255,255,255,0.2)] transition hover:from-slate-800 hover:via-blue-800 hover:to-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-65"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Memverifikasi Akun</span>
+                  </>
+                ) : (
+                  <>
+                    <LogIn className="h-4 w-4" />
+                    <span>Masuk</span>
+                  </>
+                )}
+              </button>
+            </div>
           </form>
 
-          <p className="mt-6 text-center text-[11px] leading-relaxed text-slate-500 italic">
+          <p className="mt-3.5 text-center text-[11px] leading-snug text-slate-500 italic">
             Lupa kata sandi atau belum memiliki akun? Hubungi Admin / Operator
             Sekolah.
           </p>
@@ -287,7 +289,7 @@ export default function LoginPage() {
       </div>
 
       {/* Footer */}
-      <footer className="relative z-10 w-full px-4 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-center">
+      <footer className="relative z-10 w-full shrink-0 px-4 pt-1 pb-[max(0.625rem,env(safe-area-inset-bottom))] text-center">
         <p className="text-xs tracking-wide text-slate-500">
           Dikembangkan oleh{" "}
           <span className="font-semibold text-slate-700">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import Link from "next/link";
 import {
   collection,
@@ -16,6 +16,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
+import FloatingToast, { useToast } from "@/components/FloatingToast";
 import {
   cleanTPText,
   generateDescriptions,
@@ -42,7 +43,6 @@ import {
 import {
   Save,
   Loader2,
-  CheckCircle2,
   AlertCircle,
   Download,
   SlidersHorizontal,
@@ -148,6 +148,11 @@ function computeScoreWithSTS(
 
 export default function InputNilaiPage() {
   const { profile } = useAuth();
+  const { toast, showToast, clearToast } = useToast();
+  const showToastRef = useRef(showToast);
+  useEffect(() => {
+    showToastRef.current = showToast;
+  }, [showToast]);
 
   const [settings, setSettings] = useState<SchoolSettings | null>(null);
   const [classes, setClasses] = useState<ClassData[]>([]);
@@ -177,11 +182,6 @@ export default function InputNilaiPage() {
   );
   const [modalTertinggi, setModalTertinggi] = useState("");
   const [modalTerendah, setModalTerendah] = useState("");
-
-  const [notice, setNotice] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
 
   useEffect(() => {
     async function init() {
@@ -213,10 +213,10 @@ export default function InputNilaiPage() {
         setSubjects(subjectList);
       } catch (err) {
         console.error(err);
-        setNotice({
-          type: "error",
-          text: "Gagal memuat data kelas, mapel, dan pengaturan sekolah.",
-        });
+        showToastRef.current(
+          "error",
+          "Gagal memuat data kelas, mapel, dan pengaturan sekolah.",
+        );
       } finally {
         setInitLoading(false);
       }
@@ -293,7 +293,6 @@ export default function InputNilaiPage() {
     }
 
     setLoadingTable(true);
-    setNotice(null);
 
     try {
       const [studentsSnap, tpSnap, gradesSnap] = await Promise.all([
@@ -416,10 +415,10 @@ export default function InputNilaiPage() {
       setIsDirty(false);
     } catch (err) {
       console.error(err);
-      setNotice({
-        type: "error",
-        text: "Gagal memuat data siswa dan nilai dari Firestore.",
-      });
+      showToastRef.current(
+        "error",
+        "Gagal memuat data siswa dan nilai dari Firestore.",
+      );
     } finally {
       setLoadingTable(false);
     }
@@ -477,7 +476,6 @@ export default function InputNilaiPage() {
       };
     });
     setIsDirty(true);
-    if (notice) setNotice(null);
   };
 
   const toggleTPStatus = (
@@ -501,7 +499,6 @@ export default function InputNilaiPage() {
       };
     });
     setIsDirty(true);
-    if (notice) setNotice(null);
   };
 
   const setAllTPStatusForStudent = (
@@ -524,7 +521,6 @@ export default function InputNilaiPage() {
       };
     });
     setIsDirty(true);
-    if (notice) setNotice(null);
   };
 
   const updateSTSInput = (studentId: string, value: string) => {
@@ -536,7 +532,6 @@ export default function InputNilaiPage() {
       };
     });
     setIsDirty(true);
-    if (notice) setNotice(null);
   };
 
   const updateSASInput = (studentId: string, value: string) => {
@@ -548,7 +543,6 @@ export default function InputNilaiPage() {
       };
     });
     setIsDirty(true);
-    if (notice) setNotice(null);
   };
 
   // Input manual STS dan SAS, menjaga total tidak melebihi 100% (TP otomatis sisanya)
@@ -559,7 +553,6 @@ export default function InputNilaiPage() {
       setBobotSAS(100 - val);
     }
     setIsDirty(true);
-    if (notice) setNotice(null);
   };
 
   const handleSASWeightChange = (raw: number) => {
@@ -569,14 +562,12 @@ export default function InputNilaiPage() {
       setBobotSTS(100 - val);
     }
     setIsDirty(true);
-    if (notice) setNotice(null);
   };
 
   const applyPreset = (sts: number, sas: number) => {
     setBobotSTS(sts);
     setBobotSAS(sas);
     setIsDirty(true);
-    if (notice) setNotice(null);
   };
 
   const computedRows = useMemo(() => {
@@ -705,7 +696,6 @@ export default function InputNilaiPage() {
 
   const handleSaveAll = async () => {
     if (!selectedClass || !selectedSubject || !settings) return;
-    setNotice(null);
 
     if (
       !canTeacherAccessClassSubject(
@@ -714,18 +704,18 @@ export default function InputNilaiPage() {
         selectedSubject.id,
       )
     ) {
-      setNotice({
-        type: "error",
-        text: "Anda tidak memiliki penugasan mengajar untuk kelas dan mata pelajaran ini.",
-      });
+      showToast(
+        "error",
+        "Anda tidak memiliki penugasan mengajar untuk kelas dan mata pelajaran ini.",
+      );
       return;
     }
 
     if (invalidCellCount > 0) {
-      setNotice({
-        type: "error",
-        text: `Terdapat ${invalidCellCount} kolom nilai tidak valid. Pastikan seluruh nilai berada di rentang 0 sampai 100.`,
-      });
+      showToast(
+        "error",
+        `Terdapat ${invalidCellCount} kolom nilai tidak valid. Pastikan seluruh nilai berada di rentang 0 sampai 100.`,
+      );
       return;
     }
 
@@ -787,17 +777,24 @@ export default function InputNilaiPage() {
       }
 
       if (docsToWrite.length === 0) {
-        setNotice({
-          type: "error",
-          text: "Belum ada nilai atau ketercapaian TP yang diisi untuk disimpan.",
-        });
+        showToast(
+          "error",
+          "Belum ada nilai atau ketercapaian TP yang diisi untuk disimpan.",
+        );
         return;
       }
 
       const CHUNK_SIZE = 400;
       const updatedIds = new Set(existingDocIds);
+      const total = docsToWrite.length;
+      let saved = 0;
 
-      for (let i = 0; i < docsToWrite.length; i += CHUNK_SIZE) {
+      showToast("loading", `Menyimpan nilai 0/${total} siswa...`, {
+        title: "Menyimpan Nilai",
+        progress: 5,
+      });
+
+      for (let i = 0; i < total; i += CHUNK_SIZE) {
         const batch = writeBatch(db);
         const slice = docsToWrite.slice(i, i + CHUNK_SIZE);
         for (const item of slice) {
@@ -805,20 +802,25 @@ export default function InputNilaiPage() {
           updatedIds.add(item.id);
         }
         await batch.commit();
+        saved += slice.length;
+        showToast("loading", `Menyimpan nilai ${saved}/${total} siswa...`, {
+          title: "Menyimpan Nilai",
+          progress: Math.round((saved / total) * 100),
+        });
       }
 
       setExistingDocIds(updatedIds);
       setIsDirty(false);
-      setNotice({
-        type: "success",
-        text: `Berhasil menyimpan nilai ${docsToWrite.length} siswa untuk ${selectedSubject.namaMapel} ${formatClassLabel(selectedClass.namaKelas)}.`,
-      });
+      showToast(
+        "success",
+        `Berhasil menyimpan nilai ${total} siswa untuk ${selectedSubject.namaMapel} ${formatClassLabel(selectedClass.namaKelas)}.`,
+      );
     } catch (err) {
       console.error(err);
-      setNotice({
-        type: "error",
-        text: "Gagal menyimpan nilai ke database. Periksa koneksi internet Anda.",
-      });
+      showToast(
+        "error",
+        "Gagal menyimpan nilai ke database. Periksa koneksi internet Anda.",
+      );
     } finally {
       setSaving(false);
     }
@@ -868,6 +870,7 @@ export default function InputNilaiPage() {
     const classSafe = selectedClass.namaKelas.replace(/[\/\s]+/g, "-");
     const fileName = `Nilai_${classSafe}_${selectedSubject.kodeMapel}_${taSafe}_${settings.semester}.xlsx`;
     XLSX.writeFile(wb, fileName);
+    showToast("success", `File ${fileName} berhasil diunduh.`);
   };
 
   const activeModalRow = useMemo(
@@ -888,750 +891,737 @@ export default function InputNilaiPage() {
 
   return (
     <ProtectedRoute allowedRoles={["guru"]}>
-      <DashboardLayout title="Input Nilai & Ketercapaian TP">
-        {notice && (
-          <div
-            className={`mb-5 rounded-xl p-3.5 border flex items-start justify-between gap-2 text-sm ${
-              notice.type === "success"
-                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                : "bg-red-50 border-red-200 text-red-700"
-            }`}
-          >
-            <div className="flex items-start gap-2.5">
-              {notice.type === "success" ? (
-                <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5 text-emerald-600" />
-              ) : (
-                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-red-600" />
-              )}
-              <span>{notice.text}</span>
+      <>
+        <DashboardLayout title="Input Nilai & Ketercapaian TP">
+          {initLoading ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
+              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+              <span>Menyiapkan lembar penilaian...</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              className="p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {initLoading ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
-            <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-            <span>Menyiapkan lembar penilaian...</span>
-          </div>
-        ) : !settings?.tahunAjaran ? (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-amber-800 text-sm flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
-            <div>
-              <p className="font-semibold">
-                Pengaturan Tahun Ajaran & Semester belum diisi
-              </p>
-              <p className="mt-1">
-                Minta Administrator melengkapi menu{" "}
-                <strong>Profil Sekolah & TA</strong> terlebih dahulu agar nilai
-                tersimpan pada semester yang tepat.
-              </p>
+          ) : !settings?.tahunAjaran ? (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-amber-800 text-sm flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
+              <div>
+                <p className="font-semibold">
+                  Pengaturan Tahun Ajaran & Semester belum diisi
+                </p>
+                <p className="mt-1">
+                  Minta Administrator melengkapi menu{" "}
+                  <strong>Profil Sekolah & TA</strong> terlebih dahulu agar
+                  nilai tersimpan pada semester yang tepat.
+                </p>
+              </div>
             </div>
-          </div>
-        ) : classes.length === 0 || subjects.length === 0 ? (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-amber-800 text-sm flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
-            <div>
-              <p className="font-semibold">
-                Data Kelas atau Mata Pelajaran belum lengkap
-              </p>
-              <p className="mt-1">
-                Minta Administrator memastikan data Kelas, Mata Pelajaran, dan
-                Siswa sudah tersedia.
+          ) : classes.length === 0 || subjects.length === 0 ? (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-amber-800 text-sm flex items-start gap-3">
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
+              <div>
+                <p className="font-semibold">
+                  Data Kelas atau Mata Pelajaran belum lengkap
+                </p>
+                <p className="mt-1">
+                  Minta Administrator memastikan data Kelas, Mata Pelajaran, dan
+                  Siswa sudah tersedia.
+                </p>
+              </div>
+            </div>
+          ) : allowedClasses.length === 0 ? (
+            <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center text-slate-900">
+              <Lock className="mx-auto mb-3 h-10 w-10 text-amber-600" />
+              <h2 className="text-lg font-bold">
+                Penugasan Mengajar Belum Diatur
+              </h2>
+              <p className="mt-2 text-sm text-slate-700">
+                Admin/Operator belum mengatur kelas dan mata pelajaran yang Anda
+                ampu. Silakan hubungi operator sekolah untuk melengkapi
+                pengaturan di menu <strong>Data Guru</strong>.
               </p>
             </div>
-          </div>
-        ) : allowedClasses.length === 0 ? (
-          <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center text-slate-900">
-            <Lock className="mx-auto mb-3 h-10 w-10 text-amber-600" />
-            <h2 className="text-lg font-bold">
-              Penugasan Mengajar Belum Diatur
-            </h2>
-            <p className="mt-2 text-sm text-slate-700">
-              Admin/Operator belum mengatur kelas dan mata pelajaran yang Anda
-              ampu. Silakan hubungi operator sekolah untuk melengkapi pengaturan
-              di menu <strong>Data Guru</strong>.
-            </p>
-          </div>
-        ) : (
-          <>
-            {/* Panel Filter Kelas, Mapel & Bobot */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 mb-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                <div className="text-xs text-slate-600">
-                  Periode Aktif:{" "}
-                  <span className="font-bold text-slate-900">
-                    TA {settings.tahunAjaran} • Semester {settings.semester}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 text-xs">
-                  {isDirty && (
-                    <span className="bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-semibold">
-                      Belum disimpan
+          ) : (
+            <>
+              {/* Panel Filter Kelas, Mapel & Bobot */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 mb-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div className="text-xs text-slate-600">
+                    Periode Aktif:{" "}
+                    <span className="font-bold text-slate-900">
+                      TA {settings.tahunAjaran} • Semester {settings.semester}
                     </span>
-                  )}
-                  <span className="bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full font-medium">
-                    Terisi: {filledStudentsCount} / {students.length} siswa
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-                <div className="md:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1.5">
-                    Pilih Kelas
-                  </label>
-                  <select
-                    value={selectedClassId}
-                    onChange={(e) => handleSelectClass(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    {allowedClasses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {formatClassLabel(c.namaKelas)} (Fase {c.fase})
-                        {c.waliKelasId === profile?.uid
-                          ? " — Wali Kelas Anda"
-                          : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="md:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1.5">
-                    Pilih Mata Pelajaran
-                  </label>
-                  <select
-                    value={selectedSubjectId}
-                    onChange={(e) => handleSelectSubject(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    disabled={availableSubjects.length === 0}
-                  >
-                    {availableSubjects.length === 0 ? (
-                      <option value="">
-                        Tidak ada mapel yang diampu di kelas ini
-                      </option>
-                    ) : (
-                      availableSubjects.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.namaMapel}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-
-                <div className="md:col-span-4 flex flex-wrap md:justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={handleExportExcel}
-                    disabled={loadingTable || computedRows.length === 0}
-                    className="bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 border border-slate-300 font-semibold px-3.5 py-2.5 rounded-xl text-sm flex items-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Export Excel</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleSaveAll}
-                    disabled={
-                      saving ||
-                      loadingTable ||
-                      students.length === 0 ||
-                      !selectedSubjectId
-                    }
-                    className="bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white font-semibold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2 transition cursor-pointer shadow-sm"
-                  >
-                    {saving ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Save className="w-4 h-4" />
-                    )}
-                    <span>Simpan Semua Nilai</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Bobot Nilai Akhir: 2 Input Manual (STS & SAS), TP Otomatis Sisa */}
-              <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-blue-700" />
-                    Bobot Nilai Akhir:
-                  </span>
-
-                  <label className="inline-flex items-center gap-1.5">
-                    <span>STS</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={bobotSTS}
-                      onWheel={(e) => e.currentTarget.blur()}
-                      onChange={(e) =>
-                        handleSTSWeightChange(Number(e.target.value))
-                      }
-                      className="w-16 px-2 py-1 rounded-lg border border-slate-300 bg-white text-center text-xs font-semibold text-slate-900"
-                    />
-                    <span>%</span>
-                  </label>
-
-                  <span className="text-slate-400">+</span>
-
-                  <label className="inline-flex items-center gap-1.5">
-                    <span>SAS</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={bobotSAS}
-                      onWheel={(e) => e.currentTarget.blur()}
-                      onChange={(e) =>
-                        handleSASWeightChange(Number(e.target.value))
-                      }
-                      className="w-16 px-2 py-1 rounded-lg border border-slate-300 bg-white text-center text-xs font-semibold text-slate-900"
-                    />
-                    <span>%</span>
-                  </label>
-
-                  <span className="text-slate-400">+</span>
-
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold ${
-                      bobotTP > 0
-                        ? "bg-blue-50 text-blue-800 border border-blue-200"
-                        : "bg-slate-100 text-slate-500 border border-slate-200"
-                    }`}
-                  >
-                    <span>TP (otomatis sisa):</span>
-                    <span className="font-bold">{bobotTP}%</span>
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {WEIGHT_PRESETS.map((preset) => {
-                    const active =
-                      bobotSTS === preset.bobotSTS &&
-                      bobotSAS === preset.bobotSAS;
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() =>
-                          applyPreset(preset.bobotSTS, preset.bobotSAS)
-                        }
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
-                          active
-                            ? "bg-blue-700 border-blue-700 text-white"
-                            : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {!loadingTable && selectedSubjectId && tps.length === 0 && (
-              <div className="mb-5 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-800 text-sm">
-                <div className="flex items-start gap-2.5">
-                  <Info className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
-                  <span>
-                    Belum ada <strong>Tujuan Pembelajaran (TP)</strong> untuk{" "}
-                    <strong>{selectedSubject?.namaMapel}</strong> Kelas{" "}
-                    {selectedClass?.tingkat} Semester {settings.semester}. Anda
-                    tetap bisa mengisi nilai STS & SAS, atau tambahkan TP agar
-                    tombol ketercapaian muncul.
-                  </span>
-                </div>
-                <Link
-                  href="/guru/tp"
-                  className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3.5 py-2 rounded-xl text-xs inline-flex items-center gap-1.5"
-                >
-                  <span>Kelola TP</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            )}
-
-            {/* Tabel Input Nilai */}
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-              {tps.length > 0 && (
-                <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                  <span>
-                    Pilihan ketercapaian TP:{" "}
-                    <strong className="text-emerald-700">✓ Tercapai</strong> •{" "}
-                    <strong className="text-rose-600">✕ Belum</strong> (klik
-                    ulang tombol aktif untuk mengosongkan).
-                  </span>
-                  <span className="text-slate-500">
-                    Ikon mata membuka pratinjau deskripsi rapor otomatis.
-                  </span>
-                </div>
-              )}
-
-              {loadingTable ? (
-                <div className="p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
-                  <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-                  <span>Memuat daftar siswa dan nilai...</span>
-                </div>
-              ) : students.length === 0 ? (
-                <div className="p-12 text-center text-sm text-slate-500">
-                  Belum ada siswa terdaftar di{" "}
-                  <strong>
-                    {selectedClass
-                      ? formatClassLabel(selectedClass.namaKelas)
-                      : "-"}
-                  </strong>
-                  .
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left border-collapse">
-                    <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase tracking-wider">
-                      <tr>
-                        <th className="px-3 py-3 font-semibold text-center sticky left-0 z-10 bg-slate-50 border-r border-slate-200 w-11">
-                          No
-                        </th>
-                        <th className="px-3 py-3 font-semibold sticky left-11 z-10 bg-slate-50 border-r border-slate-200 min-w-[185px]">
-                          Nama Siswa
-                        </th>
-                        {tps.map((tp) => (
-                          <th
-                            key={tp.id}
-                            title={tp.deskripsiTP}
-                            className="px-1.5 py-3 font-semibold text-center min-w-[74px] cursor-help"
-                          >
-                            <span className="inline-block bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-mono text-[11px]">
-                              {tp.kodeTP}
-                            </span>
-                          </th>
-                        ))}
-                        <th className="px-2 py-3 font-semibold text-center min-w-[72px] bg-slate-100/80">
-                          Rata TP
-                        </th>
-                        <th className="px-1.5 py-3 font-semibold text-center min-w-[76px]">
-                          STS
-                        </th>
-                        <th className="px-1.5 py-3 font-semibold text-center min-w-[76px]">
-                          SAS
-                        </th>
-                        <th className="px-2 py-3 font-semibold text-center min-w-[68px] bg-blue-50/70 text-blue-800">
-                          NA
-                        </th>
-                        <th className="px-3 py-3 font-semibold min-w-[235px]">
-                          Ketercapaian TP
-                        </th>
-                      </tr>
-                    </thead>
-
-                    <tbody className="divide-y divide-slate-100">
-                      {computedRows.map((row, index) => (
-                        <tr
-                          key={row.student.id}
-                          className="hover:bg-slate-50/60"
-                        >
-                          <td className="px-3 py-2 text-center text-xs text-slate-500 sticky left-0 z-10 bg-white border-r border-slate-200 align-middle">
-                            {index + 1}
-                          </td>
-                          <td className="px-3 py-2 sticky left-11 z-10 bg-white border-r border-slate-200 align-middle">
-                            <p className="font-semibold text-slate-800 text-xs sm:text-sm leading-snug">
-                              {row.student.namaLengkap}
-                            </p>
-                            <p className="text-[11px] text-slate-400 font-mono">
-                              {row.student.nisn || row.student.nis || "-"}
-                            </p>
-                          </td>
-
-                          {tps.map((tp) => {
-                            const isInvalid = row.invalidTPIds.has(tp.id);
-                            return (
-                              <td
-                                key={tp.id}
-                                className="px-1.5 py-2 text-center align-middle"
-                              >
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  step="any"
-                                  placeholder="-"
-                                  value={row.draft.tpInputs[tp.id] ?? ""}
-                                  onWheel={(e) => e.currentTarget.blur()}
-                                  onChange={(e) =>
-                                    updateTPInput(
-                                      row.student.id,
-                                      tp.id,
-                                      e.target.value,
-                                    )
-                                  }
-                                  className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-xs font-semibold focus:outline-none focus:ring-2 ${
-                                    isInvalid
-                                      ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
-                                      : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
-                                  }`}
-                                />
-                              </td>
-                            );
-                          })}
-
-                          <td className="px-2 py-2 text-center text-xs font-semibold text-slate-700 bg-slate-50/70 align-middle">
-                            {row.rataTP !== null ? row.rataTP.toFixed(1) : "-"}
-                          </td>
-
-                          <td className="px-1.5 py-2 text-center align-middle">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="any"
-                              placeholder="-"
-                              value={row.draft.stsInput}
-                              onWheel={(e) => e.currentTarget.blur()}
-                              onChange={(e) =>
-                                updateSTSInput(row.student.id, e.target.value)
-                              }
-                              className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-xs font-semibold focus:outline-none focus:ring-2 ${
-                                row.stsInvalid
-                                  ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
-                                  : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
-                              }`}
-                            />
-                          </td>
-
-                          <td className="px-1.5 py-2 text-center align-middle">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="any"
-                              placeholder="-"
-                              value={row.draft.sasInput}
-                              onWheel={(e) => e.currentTarget.blur()}
-                              onChange={(e) =>
-                                updateSASInput(row.student.id, e.target.value)
-                              }
-                              className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-xs font-semibold focus:outline-none focus:ring-2 ${
-                                row.sasInvalid
-                                  ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
-                                  : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
-                              }`}
-                            />
-                          </td>
-
-                          <td className="px-2 py-2 text-center bg-blue-50/40 align-middle">
-                            {row.nilaiAkhir !== null ? (
-                              <span
-                                className={`inline-block min-w-[38px] px-2 py-1 rounded-lg text-xs font-bold ${
-                                  row.nilaiAkhir >= 70
-                                    ? "bg-emerald-100 text-emerald-800"
-                                    : "bg-red-100 text-red-700"
-                                }`}
-                              >
-                                {row.nilaiAkhir}
-                              </span>
-                            ) : (
-                              <span className="text-slate-400 text-xs">-</span>
-                            )}
-                          </td>
-
-                          {/* Tombol Ringkas Ketercapaian TP: Tercapai (✓) / Belum (✕) */}
-                          <td className="px-3 py-2 align-middle">
-                            <div className="flex items-center justify-between gap-2">
-                              {tps.length === 0 ? (
-                                <span className="text-[11px] text-slate-400 italic">
-                                  Belum ada TP
-                                </span>
-                              ) : (
-                                <div className="flex flex-wrap gap-1 flex-1">
-                                  {tps.map((tp) => {
-                                    const st = row.draft.tpStatus[tp.id];
-                                    return (
-                                      <div
-                                        key={tp.id}
-                                        className="inline-flex items-center rounded-md border border-slate-200 overflow-hidden bg-white"
-                                      >
-                                        <span
-                                          title={tp.deskripsiTP}
-                                          className="px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 bg-slate-50 border-r border-slate-200 cursor-help"
-                                        >
-                                          {tp.kodeTP}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          title={`${tp.kodeTP}: Tercapai`}
-                                          onClick={() =>
-                                            toggleTPStatus(
-                                              row.student.id,
-                                              tp.id,
-                                              true,
-                                            )
-                                          }
-                                          className={`px-1.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
-                                            st === true
-                                              ? "bg-emerald-600 text-white"
-                                              : "text-slate-400 hover:bg-emerald-50 hover:text-emerald-700"
-                                          }`}
-                                        >
-                                          ✓
-                                        </button>
-                                        <button
-                                          type="button"
-                                          title={`${tp.kodeTP}: Belum Tercapai`}
-                                          onClick={() =>
-                                            toggleTPStatus(
-                                              row.student.id,
-                                              tp.id,
-                                              false,
-                                            )
-                                          }
-                                          className={`px-1.5 py-0.5 text-[10px] font-bold border-l border-slate-200 transition cursor-pointer ${
-                                            st === false
-                                              ? "bg-rose-500 text-white"
-                                              : "text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                          }`}
-                                        >
-                                          ✕
-                                        </button>
-                                      </div>
-                                    );
-                                  })}
-                                  {row.draft.deskripsiManual && (
-                                    <span className="text-[10px] font-semibold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded self-center">
-                                      Manual
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => openDescModal(row)}
-                                title="Pratinjau / Edit Deskripsi Rapor"
-                                className="p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700 rounded-lg transition shrink-0 cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            {tps.length > 0 && (
-              <div className="mt-5 bg-white rounded-2xl border border-slate-200 p-5">
-                <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3 flex items-center gap-2">
-                  <BookOpen className="w-4 h-4 text-blue-700" />
-                  <span>
-                    Referensi Tujuan Pembelajaran ({selectedSubject?.namaMapel})
-                  </span>
-                </h3>
-                <ul className="space-y-1.5 text-xs text-slate-600">
-                  {tps.map((tp) => (
-                    <li key={tp.id} className="flex items-start gap-2">
-                      <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded shrink-0">
-                        {tp.kodeTP}
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    {isDirty && (
+                      <span className="bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-semibold">
+                        Belum disimpan
                       </span>
-                      <span className="pt-0.5">{tp.deskripsiTP}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </>
-        )}
-
-        {/* Modal Pratinjau & Pengaturan Cepat Ketercapaian / Deskripsi Rapor */}
-        {editingStudent && activeModalRow && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-                <div>
-                  <h3 className="font-bold text-slate-800 text-sm">
-                    Ketercapaian & Deskripsi Rapor
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    {editingStudent.namaLengkap}
-                  </p>
+                    )}
+                    <span className="bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full font-medium">
+                      Terisi: {filledStudentsCount} / {students.length} siswa
+                    </span>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setEditingStudent(null)}
-                  className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                  <div className="md:col-span-4">
+                    <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1.5">
+                      Pilih Kelas
+                    </label>
+                    <select
+                      value={selectedClassId}
+                      onChange={(e) => handleSelectClass(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {allowedClasses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {formatClassLabel(c.namaKelas)} (Fase {c.fase})
+                          {c.waliKelasId === profile?.uid
+                            ? " — Wali Kelas Anda"
+                            : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="md:col-span-4">
+                    <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1.5">
+                      Pilih Mata Pelajaran
+                    </label>
+                    <select
+                      value={selectedSubjectId}
+                      onChange={(e) => handleSelectSubject(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      disabled={availableSubjects.length === 0}
+                    >
+                      {availableSubjects.length === 0 ? (
+                        <option value="">
+                          Tidak ada mapel yang diampu di kelas ini
+                        </option>
+                      ) : (
+                        availableSubjects.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.namaMapel}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="md:col-span-4 flex flex-wrap md:justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportExcel}
+                      disabled={loadingTable || computedRows.length === 0}
+                      className="bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 border border-slate-300 font-semibold px-3.5 py-2.5 rounded-xl text-sm flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Export Excel</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSaveAll}
+                      disabled={
+                        saving ||
+                        loadingTable ||
+                        students.length === 0 ||
+                        !selectedSubjectId
+                      }
+                      className="bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white font-semibold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2 transition cursor-pointer shadow-sm"
+                    >
+                      {saving ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Save className="w-4 h-4" />
+                      )}
+                      <span>Simpan Semua Nilai</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Bobot Nilai Akhir: 2 Input Manual (STS & SAS), TP Otomatis Sisa */}
+                <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-blue-700" />
+                      Bobot Nilai Akhir:
+                    </span>
+
+                    <label className="inline-flex items-center gap-1.5">
+                      <span>STS</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={bobotSTS}
+                        onWheel={(e) => e.currentTarget.blur()}
+                        onChange={(e) =>
+                          handleSTSWeightChange(Number(e.target.value))
+                        }
+                        className="w-16 px-2 py-1 rounded-lg border border-slate-300 bg-white text-center text-xs font-semibold text-slate-900"
+                      />
+                      <span>%</span>
+                    </label>
+
+                    <span className="text-slate-400">+</span>
+
+                    <label className="inline-flex items-center gap-1.5">
+                      <span>SAS</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={bobotSAS}
+                        onWheel={(e) => e.currentTarget.blur()}
+                        onChange={(e) =>
+                          handleSASWeightChange(Number(e.target.value))
+                        }
+                        className="w-16 px-2 py-1 rounded-lg border border-slate-300 bg-white text-center text-xs font-semibold text-slate-900"
+                      />
+                      <span>%</span>
+                    </label>
+
+                    <span className="text-slate-400">+</span>
+
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold ${
+                        bobotTP > 0
+                          ? "bg-blue-50 text-blue-800 border border-blue-200"
+                          : "bg-slate-100 text-slate-500 border border-slate-200"
+                      }`}
+                    >
+                      <span>TP (otomatis sisa):</span>
+                      <span className="font-bold">{bobotTP}%</span>
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {WEIGHT_PRESETS.map((preset) => {
+                      const active =
+                        bobotSTS === preset.bobotSTS &&
+                        bobotSAS === preset.bobotSAS;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            applyPreset(preset.bobotSTS, preset.bobotSAS)
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                            active
+                              ? "bg-blue-700 border-blue-700 text-white"
+                              : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
-              <div className="p-6 overflow-y-auto space-y-5">
-                {tps.length > 0 && (
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                        Pilih Ketercapaian per TP
-                      </p>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setAllTPStatusForStudent(editingStudent.id, true)
-                          }
-                          className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Check className="w-3 h-3" />
-                          <span>Semua Tercapai</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setAllTPStatusForStudent(editingStudent.id, false)
-                          }
-                          className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
-                        >
-                          Semua Belum
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setAllTPStatusForStudent(editingStudent.id, null)
-                          }
-                          className="text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer"
-                        >
-                          Kosongkan
-                        </button>
-                      </div>
-                    </div>
+              {!loadingTable && selectedSubjectId && tps.length === 0 && (
+                <div className="mb-5 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-800 text-sm">
+                  <div className="flex items-start gap-2.5">
+                    <Info className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
+                    <span>
+                      Belum ada <strong>Tujuan Pembelajaran (TP)</strong> untuk{" "}
+                      <strong>{selectedSubject?.namaMapel}</strong> Kelas{" "}
+                      {selectedClass?.tingkat} Semester {settings.semester}.
+                      Anda tetap bisa mengisi nilai STS & SAS, atau tambahkan TP
+                      agar tombol ketercapaian muncul.
+                    </span>
+                  </div>
+                  <Link
+                    href="/guru/tp"
+                    className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3.5 py-2 rounded-xl text-xs inline-flex items-center gap-1.5"
+                  >
+                    <span>Kelola TP</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              )}
 
-                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
-                      {tps.map((tp) => {
-                        const st = activeModalRow.draft.tpStatus[tp.id];
-                        return (
-                          <div
-                            key={tp.id}
-                            className="p-2.5 flex items-center justify-between gap-3 text-xs"
-                          >
-                            <div className="flex items-start gap-2 flex-1">
-                              <span className="font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded shrink-0">
-                                {tp.kodeTP}
-                              </span>
-                              <span className="text-slate-700 leading-snug">
-                                {tp.deskripsiTP}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  toggleTPStatus(editingStudent.id, tp.id, true)
-                                }
-                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                                  st === true
-                                    ? "bg-emerald-600 border-emerald-600 text-white"
-                                    : "bg-white border-slate-300 text-slate-600 hover:bg-emerald-50"
-                                }`}
-                              >
-                                Tercapai
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  toggleTPStatus(
-                                    editingStudent.id,
-                                    tp.id,
-                                    false,
-                                  )
-                                }
-                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                                  st === false
-                                    ? "bg-rose-500 border-rose-500 text-white"
-                                    : "bg-white border-slate-300 text-slate-600 hover:bg-rose-50"
-                                }`}
-                              >
-                                Belum
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+              {/* Tabel Input Nilai */}
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                {tps.length > 0 && (
+                  <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <span>
+                      Pilihan ketercapaian TP:{" "}
+                      <strong className="text-emerald-700">✓ Tercapai</strong> •{" "}
+                      <strong className="text-rose-600">✕ Belum</strong> (klik
+                      ulang tombol aktif untuk mengosongkan).
+                    </span>
+                    <span className="text-slate-500">
+                      Ikon mata membuka pratinjau deskripsi rapor otomatis.
+                    </span>
                   </div>
                 )}
 
-                <div className="space-y-3 pt-2 border-t border-slate-100">
-                  <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Teks Deskripsi yang Dicetak di Rapor
-                  </p>
-                  <div>
-                    <label className="block text-xs font-medium text-emerald-800 mb-1">
-                      Capaian Tercapai / Tertinggi
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={modalTertinggi}
-                      onChange={(e) => setModalTertinggi(e.target.value)}
-                      placeholder="Akan terisi otomatis saat memilih Tercapai..."
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+                {loadingTable ? (
+                  <div className="p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
+                    <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+                    <span>Memuat daftar siswa dan nilai...</span>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-rose-700 mb-1">
-                      Capaian yang Perlu Pendampingan
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={modalTerendah}
-                      onChange={(e) => setModalTerendah(e.target.value)}
-                      placeholder="Akan terisi otomatis saat memilih Belum..."
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+                ) : students.length === 0 ? (
+                  <div className="p-12 text-center text-sm text-slate-500">
+                    Belum ada siswa terdaftar di{" "}
+                    <strong>
+                      {selectedClass
+                        ? formatClassLabel(selectedClass.namaKelas)
+                        : "-"}
+                    </strong>
+                    .
                   </div>
-                </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left border-collapse">
+                      <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase tracking-wider">
+                        <tr>
+                          <th className="px-3 py-3 font-semibold text-center sticky left-0 z-10 bg-slate-50 border-r border-slate-200 w-11">
+                            No
+                          </th>
+                          <th className="px-3 py-3 font-semibold sticky left-11 z-10 bg-slate-50 border-r border-slate-200 min-w-[185px]">
+                            Nama Siswa
+                          </th>
+                          {tps.map((tp) => (
+                            <th
+                              key={tp.id}
+                              title={tp.deskripsiTP}
+                              className="px-1.5 py-3 font-semibold text-center min-w-[74px] cursor-help"
+                            >
+                              <span className="inline-block bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-mono text-[11px]">
+                                {tp.kodeTP}
+                              </span>
+                            </th>
+                          ))}
+                          <th className="px-2 py-3 font-semibold text-center min-w-[72px] bg-slate-100/80">
+                            Rata TP
+                          </th>
+                          <th className="px-1.5 py-3 font-semibold text-center min-w-[76px]">
+                            STS
+                          </th>
+                          <th className="px-1.5 py-3 font-semibold text-center min-w-[76px]">
+                            SAS
+                          </th>
+                          <th className="px-2 py-3 font-semibold text-center min-w-[68px] bg-blue-50/70 text-blue-800">
+                            NA
+                          </th>
+                          <th className="px-3 py-3 font-semibold min-w-[235px]">
+                            Ketercapaian TP
+                          </th>
+                        </tr>
+                      </thead>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                      <tbody className="divide-y divide-slate-100">
+                        {computedRows.map((row, index) => (
+                          <tr
+                            key={row.student.id}
+                            className="hover:bg-slate-50/60"
+                          >
+                            <td className="px-3 py-2 text-center text-xs text-slate-500 sticky left-0 z-10 bg-white border-r border-slate-200 align-middle">
+                              {index + 1}
+                            </td>
+                            <td className="px-3 py-2 sticky left-11 z-10 bg-white border-r border-slate-200 align-middle">
+                              <p className="font-semibold text-slate-800 text-xs sm:text-sm leading-snug">
+                                {row.student.namaLengkap}
+                              </p>
+                              <p className="text-[11px] text-slate-400 font-mono">
+                                {row.student.nisn || row.student.nis || "-"}
+                              </p>
+                            </td>
+
+                            {tps.map((tp) => {
+                              const isInvalid = row.invalidTPIds.has(tp.id);
+                              return (
+                                <td
+                                  key={tp.id}
+                                  className="px-1.5 py-2 text-center align-middle"
+                                >
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step="any"
+                                    placeholder="-"
+                                    value={row.draft.tpInputs[tp.id] ?? ""}
+                                    onWheel={(e) => e.currentTarget.blur()}
+                                    onChange={(e) =>
+                                      updateTPInput(
+                                        row.student.id,
+                                        tp.id,
+                                        e.target.value,
+                                      )
+                                    }
+                                    className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-xs font-semibold focus:outline-none focus:ring-2 ${
+                                      isInvalid
+                                        ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
+                                        : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
+                                    }`}
+                                  />
+                                </td>
+                              );
+                            })}
+
+                            <td className="px-2 py-2 text-center text-xs font-semibold text-slate-700 bg-slate-50/70 align-middle">
+                              {row.rataTP !== null
+                                ? row.rataTP.toFixed(1)
+                                : "-"}
+                            </td>
+
+                            <td className="px-1.5 py-2 text-center align-middle">
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="any"
+                                placeholder="-"
+                                value={row.draft.stsInput}
+                                onWheel={(e) => e.currentTarget.blur()}
+                                onChange={(e) =>
+                                  updateSTSInput(row.student.id, e.target.value)
+                                }
+                                className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-xs font-semibold focus:outline-none focus:ring-2 ${
+                                  row.stsInvalid
+                                    ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
+                                    : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
+                                }`}
+                              />
+                            </td>
+
+                            <td className="px-1.5 py-2 text-center align-middle">
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="any"
+                                placeholder="-"
+                                value={row.draft.sasInput}
+                                onWheel={(e) => e.currentTarget.blur()}
+                                onChange={(e) =>
+                                  updateSASInput(row.student.id, e.target.value)
+                                }
+                                className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-xs font-semibold focus:outline-none focus:ring-2 ${
+                                  row.sasInvalid
+                                    ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
+                                    : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
+                                }`}
+                              />
+                            </td>
+
+                            <td className="px-2 py-2 text-center bg-blue-50/40 align-middle">
+                              {row.nilaiAkhir !== null ? (
+                                <span
+                                  className={`inline-block min-w-[38px] px-2 py-1 rounded-lg text-xs font-bold ${
+                                    row.nilaiAkhir >= 70
+                                      ? "bg-emerald-100 text-emerald-800"
+                                      : "bg-red-100 text-red-700"
+                                  }`}
+                                >
+                                  {row.nilaiAkhir}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 text-xs">
+                                  -
+                                </span>
+                              )}
+                            </td>
+
+                            {/* Tombol Ringkas Ketercapaian TP: Tercapai (✓) / Belum (✕) */}
+                            <td className="px-3 py-2 align-middle">
+                              <div className="flex items-center justify-between gap-2">
+                                {tps.length === 0 ? (
+                                  <span className="text-[11px] text-slate-400 italic">
+                                    Belum ada TP
+                                  </span>
+                                ) : (
+                                  <div className="flex flex-wrap gap-1 flex-1">
+                                    {tps.map((tp) => {
+                                      const st = row.draft.tpStatus[tp.id];
+                                      return (
+                                        <div
+                                          key={tp.id}
+                                          className="inline-flex items-center rounded-md border border-slate-200 overflow-hidden bg-white"
+                                        >
+                                          <span
+                                            title={tp.deskripsiTP}
+                                            className="px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 bg-slate-50 border-r border-slate-200 cursor-help"
+                                          >
+                                            {tp.kodeTP}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            title={`${tp.kodeTP}: Tercapai`}
+                                            onClick={() =>
+                                              toggleTPStatus(
+                                                row.student.id,
+                                                tp.id,
+                                                true,
+                                              )
+                                            }
+                                            className={`px-1.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                                              st === true
+                                                ? "bg-emerald-600 text-white"
+                                                : "text-slate-400 hover:bg-emerald-50 hover:text-emerald-700"
+                                            }`}
+                                          >
+                                            ✓
+                                          </button>
+                                          <button
+                                            type="button"
+                                            title={`${tp.kodeTP}: Belum Tercapai`}
+                                            onClick={() =>
+                                              toggleTPStatus(
+                                                row.student.id,
+                                                tp.id,
+                                                false,
+                                              )
+                                            }
+                                            className={`px-1.5 py-0.5 text-[10px] font-bold border-l border-slate-200 transition cursor-pointer ${
+                                              st === false
+                                                ? "bg-rose-500 text-white"
+                                                : "text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                            }`}
+                                          >
+                                            ✕
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
+                                    {row.draft.deskripsiManual && (
+                                      <span className="text-[10px] font-semibold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded self-center">
+                                        Manual
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => openDescModal(row)}
+                                  title="Pratinjau / Edit Deskripsi Rapor"
+                                  className="p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700 rounded-lg transition shrink-0 cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {tps.length > 0 && (
+                <div className="mt-5 bg-white rounded-2xl border border-slate-200 p-5">
+                  <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3 flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-blue-700" />
+                    <span>
+                      Referensi Tujuan Pembelajaran (
+                      {selectedSubject?.namaMapel})
+                    </span>
+                  </h3>
+                  <ul className="space-y-1.5 text-xs text-slate-600">
+                    {tps.map((tp) => (
+                      <li key={tp.id} className="flex items-start gap-2">
+                        <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded shrink-0">
+                          {tp.kodeTP}
+                        </span>
+                        <span className="pt-0.5">{tp.deskripsiTP}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Modal Pratinjau & Pengaturan Cepat Ketercapaian / Deskripsi Rapor */}
+          {editingStudent && activeModalRow && (
+            <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+                  <div>
+                    <h3 className="font-bold text-slate-800 text-sm">
+                      Ketercapaian & Deskripsi Rapor
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      {editingStudent.namaLengkap}
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    onClick={handleResetDescToAuto}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-700 hover:bg-blue-50 px-3 py-2 rounded-xl transition cursor-pointer"
+                    onClick={() => setEditingStudent(null)}
+                    className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset ke Otomatis</span>
+                    <X className="w-5 h-5" />
                   </button>
+                </div>
 
-                  <div className="flex items-center gap-2">
+                <div className="p-6 overflow-y-auto space-y-5">
+                  {tps.length > 0 && (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                          Pilih Ketercapaian per TP
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAllTPStatusForStudent(editingStudent.id, true)
+                            }
+                            className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3 h-3" />
+                            <span>Semua Tercapai</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAllTPStatusForStudent(editingStudent.id, false)
+                            }
+                            className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                          >
+                            Semua Belum
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAllTPStatusForStudent(editingStudent.id, null)
+                            }
+                            className="text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer"
+                          >
+                            Kosongkan
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
+                        {tps.map((tp) => {
+                          const st = activeModalRow.draft.tpStatus[tp.id];
+                          return (
+                            <div
+                              key={tp.id}
+                              className="p-2.5 flex items-center justify-between gap-3 text-xs"
+                            >
+                              <div className="flex items-start gap-2 flex-1">
+                                <span className="font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded shrink-0">
+                                  {tp.kodeTP}
+                                </span>
+                                <span className="text-slate-700 leading-snug">
+                                  {tp.deskripsiTP}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    toggleTPStatus(
+                                      editingStudent.id,
+                                      tp.id,
+                                      true,
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                    st === true
+                                      ? "bg-emerald-600 border-emerald-600 text-white"
+                                      : "bg-white border-slate-300 text-slate-600 hover:bg-emerald-50"
+                                  }`}
+                                >
+                                  Tercapai
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    toggleTPStatus(
+                                      editingStudent.id,
+                                      tp.id,
+                                      false,
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                    st === false
+                                      ? "bg-rose-500 border-rose-500 text-white"
+                                      : "bg-white border-slate-300 text-slate-600 hover:bg-rose-50"
+                                  }`}
+                                >
+                                  Belum
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-3 pt-2 border-t border-slate-100">
+                    <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                      Teks Deskripsi yang Dicetak di Rapor
+                    </p>
+                    <div>
+                      <label className="block text-xs font-medium text-emerald-800 mb-1">
+                        Capaian Tercapai / Tertinggi
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={modalTertinggi}
+                        onChange={(e) => setModalTertinggi(e.target.value)}
+                        placeholder="Akan terisi otomatis saat memilih Tercapai..."
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-rose-700 mb-1">
+                        Capaian yang Perlu Pendampingan
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={modalTerendah}
+                        onChange={(e) => setModalTerendah(e.target.value)}
+                        placeholder="Akan terisi otomatis saat memilih Belum..."
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
                     <button
                       type="button"
-                      onClick={() => setEditingStudent(null)}
-                      className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      onClick={handleResetDescToAuto}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-700 hover:bg-blue-50 px-3 py-2 rounded-xl transition cursor-pointer"
                     >
-                      Tutup
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reset ke Otomatis</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveManualDesc}
-                      className="bg-blue-700 hover:bg-blue-800 text-white font-semibold px-4 py-2 rounded-xl text-sm cursor-pointer"
-                    >
-                      Simpan Teks Manual
-                    </button>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingStudent(null)}
+                        className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      >
+                        Tutup
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveManualDesc}
+                        className="bg-blue-700 hover:bg-blue-800 text-white font-semibold px-4 py-2 rounded-xl text-sm cursor-pointer"
+                      >
+                        Simpan Teks Manual
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
-      </DashboardLayout>
+          )}
+        </DashboardLayout>
+
+        <FloatingToast toast={toast} onClose={clearToast} />
+      </>
     </ProtectedRoute>
   );
 }
