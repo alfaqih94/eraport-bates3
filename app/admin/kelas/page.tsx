@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, FormEvent } from "react";
+import { useEffect, useState, useMemo, useCallback, FormEvent } from "react";
 import { collection, doc, getDocs, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
+import FloatingToast, { useToast } from "@/components/FloatingToast";
 import { ClassData, FaseSD, UserProfile } from "@/types";
 import {
   Plus,
@@ -12,8 +13,10 @@ import {
   Trash2,
   X,
   Loader2,
-  CheckCircle2,
   AlertCircle,
+  School,
+  Users,
+  UserCheck,
 } from "lucide-react";
 
 function getFaseFromTingkat(tingkat: number): FaseSD {
@@ -22,7 +25,20 @@ function getFaseFromTingkat(tingkat: number): FaseSD {
   return "C";
 }
 
+function getFaseBadgeStyle(fase: FaseSD): string {
+  if (fase === "A") return "bg-sky-50 text-sky-700 border-sky-200/80";
+  if (fase === "B") return "bg-indigo-50 text-indigo-700 border-indigo-200/80";
+  return "bg-emerald-50 text-emerald-700 border-emerald-200/80";
+}
+
+const inputCls =
+  "w-full rounded-xl border border-slate-200/90 bg-white/85 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] transition focus:border-blue-500/50 focus:bg-white focus:ring-2 focus:ring-blue-600/20 focus:outline-none";
+
+const primaryBtnCls =
+  "inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-slate-900 via-blue-900 to-blue-800 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_10px_22px_-10px_rgba(15,23,42,0.5),inset_0_1px_0_rgba(255,255,255,0.2)] transition hover:from-slate-800 hover:via-blue-800 hover:to-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer";
+
 export default function KelasPage() {
+  const { toast, showToast, clearToast } = useToast();
   const [classes, setClasses] = useState<ClassData[]>([]);
   const [gurus, setGurus] = useState<UserProfile[]>([]);
   const [studentCounts, setStudentCounts] = useState<Record<string, number>>(
@@ -36,13 +52,9 @@ export default function KelasPage() {
   const [tingkat, setTingkat] = useState(1);
   const [waliKelasId, setWaliKelasId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
-  const [notice, setNotice] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       const [classesSnap, usersSnap, studentsSnap] = await Promise.all([
         getDocs(collection(db, "classes")),
@@ -79,9 +91,9 @@ export default function KelasPage() {
       setStudentCounts(counts);
     } catch (err) {
       console.error(err);
-      setNotice({ type: "error", text: "Gagal memuat data kelas." });
+      showToast("error", "Gagal memuat data kelas.");
     }
-  };
+  }, [showToast]);
 
   useEffect(() => {
     async function init() {
@@ -89,16 +101,30 @@ export default function KelasPage() {
       setLoading(false);
     }
     init();
-  }, []);
+  }, [fetchData]);
 
-  const guruMap = new Map(gurus.map((g) => [g.uid, g.nama]));
+  const guruMap = useMemo(
+    () => new Map(gurus.map((g) => [g.uid, g.nama])),
+    [gurus],
+  );
+
+  const summary = useMemo(() => {
+    const waliCount = classes.filter(
+      (c) => c.waliKelasId && guruMap.has(c.waliKelasId),
+    ).length;
+    const totalStudents = Object.values(studentCounts).reduce(
+      (sum, n) => sum + n,
+      0,
+    );
+    return { waliCount, totalStudents };
+  }, [classes, guruMap, studentCounts]);
 
   const openCreateModal = () => {
     setEditingClass(null);
     setNamaKelas("");
     setTingkat(1);
     setWaliKelasId("");
-    setNotice(null);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -107,17 +133,17 @@ export default function KelasPage() {
     setNamaKelas(cls.namaKelas);
     setTingkat(cls.tingkat);
     setWaliKelasId(cls.waliKelasId || "");
-    setNotice(null);
+    setModalError(null);
     setModalOpen(true);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setNotice(null);
+    setModalError(null);
 
     const cleanName = namaKelas.trim();
     if (!cleanName) {
-      setNotice({ type: "error", text: "Nama kelas wajib diisi." });
+      setModalError("Nama kelas wajib diisi.");
       return;
     }
 
@@ -127,10 +153,7 @@ export default function KelasPage() {
         c.namaKelas.toLowerCase() === cleanName.toLowerCase(),
     );
     if (dupName) {
-      setNotice({
-        type: "error",
-        text: `Nama kelas "${cleanName}" sudah ada.`,
-      });
+      setModalError(`Nama kelas "${cleanName}" sudah ada.`);
       return;
     }
 
@@ -140,15 +163,21 @@ export default function KelasPage() {
         (c) => c.id !== editingClass?.id && c.waliKelasId === selectedWali,
       );
       if (dupWali) {
-        setNotice({
-          type: "error",
-          text: `Guru tersebut sudah menjadi wali kelas ${dupWali.namaKelas}. Kosongkan dulu di kelas tersebut jika ingin dipindahkan.`,
-        });
+        setModalError(
+          `Guru tersebut sudah menjadi wali kelas ${dupWali.namaKelas}.`,
+        );
         return;
       }
     }
 
     setSubmitting(true);
+    showToast(
+      "loading",
+      editingClass
+        ? `Memperbarui kelas ${cleanName}...`
+        : `Menyimpan kelas ${cleanName}...`,
+    );
+
     try {
       const batch = writeBatch(db);
       const fase = getFaseFromTingkat(tingkat);
@@ -162,7 +191,6 @@ export default function KelasPage() {
           waliKelasId: selectedWali,
         });
 
-        // Lepas wali kelas lama jika diganti
         if (
           editingClass.waliKelasId &&
           editingClass.waliKelasId !== selectedWali
@@ -172,7 +200,6 @@ export default function KelasPage() {
           });
         }
 
-        // Pasang wali kelas baru
         if (selectedWali) {
           batch.update(doc(db, "users", selectedWali), {
             waliKelasId: editingClass.id,
@@ -196,16 +223,18 @@ export default function KelasPage() {
 
       await batch.commit();
       setModalOpen(false);
-      setNotice({
-        type: "success",
-        text: editingClass
+      showToast(
+        "success",
+        editingClass
           ? `Kelas ${cleanName} berhasil diperbarui.`
           : `Kelas ${cleanName} berhasil ditambahkan.`,
-      });
+      );
       await fetchData();
     } catch (err) {
       console.error(err);
-      setNotice({ type: "error", text: "Gagal menyimpan data kelas." });
+      const errMsg = "Gagal menyimpan data kelas.";
+      setModalError(errMsg);
+      showToast("error", errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -214,15 +243,16 @@ export default function KelasPage() {
   const handleDelete = async (cls: ClassData) => {
     const count = studentCounts[cls.id] || 0;
     if (count > 0) {
-      setNotice({
-        type: "error",
-        text: `Kelas ${cls.namaKelas} tidak dapat dihapus karena masih memiliki ${count} siswa. Pindahkan atau hapus siswanya terlebih dahulu.`,
-      });
+      showToast(
+        "error",
+        `Kelas ${cls.namaKelas} masih memiliki ${count} siswa.`,
+      );
       return;
     }
 
     if (!window.confirm(`Hapus kelas "${cls.namaKelas}"?`)) return;
 
+    showToast("loading", `Menghapus kelas ${cls.namaKelas}...`);
     try {
       const batch = writeBatch(db);
       batch.delete(doc(db, "classes", cls.id));
@@ -232,174 +262,201 @@ export default function KelasPage() {
         });
       }
       await batch.commit();
-      setNotice({
-        type: "success",
-        text: `Kelas ${cls.namaKelas} berhasil dihapus.`,
-      });
+      showToast("success", `Kelas ${cls.namaKelas} berhasil dihapus.`);
       await fetchData();
     } catch (err) {
       console.error(err);
-      setNotice({ type: "error", text: "Gagal menghapus kelas." });
+      showToast("error", "Gagal menghapus kelas.");
     }
   };
 
   return (
     <ProtectedRoute allowedRoles={["admin"]}>
       <DashboardLayout title="Data Kelas & Wali Kelas">
-        {notice && !modalOpen && (
-          <div
-            className={`mb-5 rounded-xl p-3.5 border flex items-start gap-2.5 text-sm ${
-              notice.type === "success"
-                ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                : "bg-red-50 border-red-200 text-red-700"
-            }`}
-          >
-            {notice.type === "success" ? (
-              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            )}
-            <span>{notice.text}</span>
+        {/* Toolbar & KPI Chips */}
+        <section className="glass-card mb-5 flex flex-col justify-between gap-3 rounded-[24px] p-4 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/75 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-sm">
+              <School className="h-3.5 w-3.5 text-blue-700" />
+              {classes.length} Kelas
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/70 bg-emerald-50/80 px-3 py-1.5 text-xs font-bold text-emerald-700">
+              <UserCheck className="h-3.5 w-3.5" />
+              {summary.waliCount}/{classes.length} Wali
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200/70 bg-indigo-50/80 px-3 py-1.5 text-xs font-bold text-indigo-700">
+              <Users className="h-3.5 w-3.5" />
+              {summary.totalStudents} Siswa
+            </span>
           </div>
-        )}
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-          <p className="text-sm text-slate-500">
-            Kelola rombongan belajar (Kelas 1–6). Fase Kurikulum Merdeka terisi
-            otomatis.
-          </p>
           <button
+            type="button"
             onClick={openCreateModal}
-            className="bg-blue-700 hover:bg-blue-800 text-white font-semibold px-4 py-2 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer shrink-0"
+            className={`${primaryBtnCls} shrink-0`}
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="h-4 w-4" />
             <span>Tambah Kelas</span>
           </button>
-        </div>
+        </section>
 
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        {/* Tabel Kelas */}
+        <section className="glass-card overflow-hidden rounded-[24px]">
           {loading ? (
-            <div className="p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+            <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+              <Loader2 className="h-5 w-5 animate-spin text-blue-700" />
               <span>Memuat data kelas...</span>
             </div>
           ) : classes.length === 0 ? (
-            <div className="p-12 text-center text-sm text-slate-500">
-              Belum ada data kelas. Klik <strong>Tambah Kelas</strong> untuk
-              memulai (contoh: 1A, 2A, ..., 6A).
+            <div className="flex flex-col items-center gap-3 p-12 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/80 text-slate-400 ring-1 ring-slate-200/80">
+                <School className="h-6 w-6" />
+              </div>
+              <p className="text-sm font-semibold text-slate-700">
+                Belum ada kelas
+              </p>
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className={primaryBtnCls}
+              >
+                <Plus className="h-4 w-4" />
+                <span>Tambah Kelas</span>
+              </button>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase tracking-wider">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200/60 bg-white/45 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Nama Kelas</th>
-                    <th className="px-4 py-3 font-semibold">Tingkat</th>
-                    <th className="px-4 py-3 font-semibold">Fase</th>
-                    <th className="px-4 py-3 font-semibold">Wali Kelas</th>
-                    <th className="px-4 py-3 font-semibold">Jumlah Siswa</th>
-                    <th className="px-4 py-3 font-semibold text-right">Aksi</th>
+                    <th className="px-5 py-3.5">Nama Kelas</th>
+                    <th className="px-4 py-3.5">Tingkat</th>
+                    <th className="px-4 py-3.5">Fase</th>
+                    <th className="px-4 py-3.5">Wali Kelas</th>
+                    <th className="px-4 py-3.5">Siswa</th>
+                    <th className="px-5 py-3.5 text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {classes.map((cls) => (
-                    <tr key={cls.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-bold text-slate-800">
-                        {cls.namaKelas}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        Kelas {cls.tingkat}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700">
-                          Fase {cls.fase}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-slate-700">
-                        {cls.waliKelasId && guruMap.get(cls.waliKelasId) ? (
-                          guruMap.get(cls.waliKelasId)
-                        ) : (
-                          <span className="text-slate-400 italic text-xs">
-                            Belum ditentukan
+                <tbody className="divide-y divide-slate-200/50">
+                  {classes.map((cls) => {
+                    const waliNama = cls.waliKelasId
+                      ? guruMap.get(cls.waliKelasId)
+                      : null;
+                    return (
+                      <tr key={cls.id} className="transition hover:bg-white/65">
+                        <td className="px-5 py-3.5">
+                          <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-xl bg-gradient-to-br from-slate-900 to-blue-800 px-2.5 text-xs font-bold text-white shadow-sm">
+                            {cls.namaKelas}
                           </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {studentCounts[cls.id] || 0} siswa
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => openEditModal(cls)}
-                            className="p-2 text-slate-600 hover:bg-blue-50 hover:text-blue-700 rounded-lg cursor-pointer"
-                            title="Edit Kelas"
+                        </td>
+                        <td className="px-4 py-3.5 font-medium text-slate-700">
+                          Kelas {cls.tingkat}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span
+                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${getFaseBadgeStyle(
+                              cls.fase,
+                            )}`}
                           >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(cls)}
-                            className="p-2 text-slate-600 hover:bg-red-50 hover:text-red-600 rounded-lg cursor-pointer"
-                            title="Hapus Kelas"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            Fase {cls.fase}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {waliNama ? (
+                            <span className="font-semibold text-slate-800">
+                              {waliNama}
+                            </span>
+                          ) : (
+                            <span className="inline-flex rounded-full bg-slate-200/70 px-2.5 py-0.5 text-[11px] font-semibold text-slate-500">
+                              Kosong
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-bold text-slate-700 ring-1 ring-slate-200/80">
+                            <Users className="h-3 w-3 text-slate-400" />
+                            {studentCounts[cls.id] || 0}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(cls)}
+                              className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-blue-50 hover:text-blue-700"
+                              title="Edit Kelas"
+                              aria-label={`Edit ${cls.namaKelas}`}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(cls)}
+                              className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
+                              title="Hapus Kelas"
+                              aria-label={`Hapus ${cls.namaKelas}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Modal */}
+        {/* Modal Tambah / Edit Kelas */}
         {modalOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-                <h3 className="font-bold text-slate-800">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-md overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200/70 px-6 py-4">
+                <h3 className="text-base font-bold text-slate-900">
                   {editingClass ? "Edit Kelas" : "Tambah Kelas Baru"}
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setModalOpen(false)}
-                  className="p-1 text-slate-400 hover:text-slate-600"
+                  className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
 
-              <form onSubmit={handleSubmit} className="p-6 space-y-4">
-                {notice && (
-                  <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-xs flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{notice.text}</span>
+              <form onSubmit={handleSubmit} className="space-y-4 p-6">
+                {modalError && (
+                  <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/90 p-3 text-xs font-medium text-red-700">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{modalError}</span>
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                  <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                     Nama Kelas <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
-                    placeholder="Contoh: 1A, 4B, atau Kelas 1"
+                    placeholder="1A, 4B, atau Kelas 1"
                     value={namaKelas}
                     onChange={(e) => setNamaKelas(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className={inputCls}
                     required
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       Tingkat
                     </label>
                     <select
                       value={tingkat}
                       onChange={(e) => setTingkat(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                      className={inputCls}
                     >
                       {[1, 2, 3, 4, 5, 6].map((t) => (
                         <option key={t} value={t}>
@@ -409,25 +466,29 @@ export default function KelasPage() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
-                      Fase (Otomatis)
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                      Fase
                     </label>
-                    <div className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-blue-700">
+                    <div
+                      className={`flex h-[42px] items-center justify-center rounded-xl border text-sm font-bold ${getFaseBadgeStyle(
+                        getFaseFromTingkat(tingkat),
+                      )}`}
+                    >
                       Fase {getFaseFromTingkat(tingkat)}
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    Wali Kelas (Opsional)
+                  <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                    Wali Kelas
                   </label>
                   <select
                     value={waliKelasId}
                     onChange={(e) => setWaliKelasId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                    className={inputCls}
                   >
-                    <option value="">-- Belum ditentukan --</option>
+                    <option value="">-- Kosong --</option>
                     {gurus.map((g) => {
                       const usedBy = classes.find(
                         (c) =>
@@ -443,20 +504,20 @@ export default function KelasPage() {
                   </select>
                 </div>
 
-                <div className="flex justify-end gap-2 pt-2">
+                <div className="flex justify-end gap-2 border-t border-slate-200/60 pt-3">
                   <button
                     type="button"
                     onClick={() => setModalOpen(false)}
-                    className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    className="cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white font-semibold px-5 py-2 rounded-xl text-sm flex items-center gap-2 cursor-pointer"
+                    className={primaryBtnCls}
                   >
-                    {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                     <span>Simpan</span>
                   </button>
                 </div>
@@ -464,6 +525,8 @@ export default function KelasPage() {
             </div>
           </div>
         )}
+
+        <FloatingToast toast={toast} onClose={clearToast} />
       </DashboardLayout>
     </ProtectedRoute>
   );

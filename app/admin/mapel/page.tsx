@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, FormEvent } from "react";
+import { useEffect, useState, useMemo, useCallback, FormEvent } from "react";
 import {
   addDoc,
   collection,
@@ -13,6 +13,7 @@ import {
 import { db } from "@/lib/firebase";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
+import FloatingToast, { useToast } from "@/components/FloatingToast";
 import { SubjectData, SubjectGroup } from "@/types";
 import {
   Plus,
@@ -20,9 +21,9 @@ import {
   Trash2,
   X,
   Loader2,
-  CheckCircle2,
   AlertCircle,
   Sparkles,
+  BookOpen,
 } from "lucide-react";
 
 const TEMPLATE_MAPEL: Omit<SubjectData, "id">[] = [
@@ -91,7 +92,14 @@ const TEMPLATE_MAPEL: Omit<SubjectData, "id">[] = [
   },
 ];
 
+const inputCls =
+  "w-full rounded-xl border border-slate-200/90 bg-white/85 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] transition focus:border-blue-500/50 focus:bg-white focus:ring-2 focus:ring-blue-600/20 focus:outline-none";
+
+const primaryBtnCls =
+  "inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-slate-900 via-blue-900 to-blue-800 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_10px_22px_-10px_rgba(15,23,42,0.5),inset_0_1px_0_rgba(255,255,255,0.2)] transition hover:from-slate-800 hover:via-blue-800 hover:to-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer";
+
 export default function MapelPage() {
+  const { toast, showToast, clearToast } = useToast();
   const [subjects, setSubjects] = useState<SubjectData[]>([]);
   const [loading, setLoading] = useState(true);
   const [importingTemplate, setImportingTemplate] = useState(false);
@@ -106,13 +114,9 @@ export default function MapelPage() {
   const [tingkatList, setTingkatList] = useState<number[]>([1, 2, 3, 4, 5, 6]);
   const [urutan, setUrutan] = useState(1);
   const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
-  const [notice, setNotice] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       const snap = await getDocs(collection(db, "subjects"));
       const list: SubjectData[] = snap.docs.map((d) => ({
@@ -123,9 +127,9 @@ export default function MapelPage() {
       setSubjects(list);
     } catch (err) {
       console.error(err);
-      setNotice({ type: "error", text: "Gagal memuat data mata pelajaran." });
+      showToast("error", "Gagal memuat data mata pelajaran.");
     }
-  };
+  }, [showToast]);
 
   useEffect(() => {
     async function init() {
@@ -133,11 +137,17 @@ export default function MapelPage() {
       setLoading(false);
     }
     init();
-  }, []);
+  }, [fetchData]);
+
+  const counts = useMemo(() => {
+    const wajib = subjects.filter((s) => s.kelompok === "Wajib").length;
+    const mulok = subjects.length - wajib;
+    return { wajib, mulok };
+  }, [subjects]);
 
   const handleLoadTemplate = async () => {
-    setNotice(null);
     setImportingTemplate(true);
+    showToast("loading", "Memeriksa dan menambahkan template mapel SD...");
     try {
       const existingCodes = new Set(
         subjects.map((s) => s.kodeMapel.toUpperCase()),
@@ -147,10 +157,10 @@ export default function MapelPage() {
       );
 
       if (toAdd.length === 0) {
-        setNotice({
-          type: "success",
-          text: "Semua mata pelajaran template SD sudah tersedia.",
-        });
+        showToast(
+          "success",
+          "Semua mata pelajaran template SD sudah tersedia.",
+        );
         return;
       }
 
@@ -161,14 +171,14 @@ export default function MapelPage() {
       }
       await batch.commit();
 
-      setNotice({
-        type: "success",
-        text: `Berhasil menambahkan ${toAdd.length} mata pelajaran standar Kurikulum Merdeka SD.`,
-      });
+      showToast(
+        "success",
+        `${toAdd.length} mata pelajaran template SD berhasil ditambahkan.`,
+      );
       await fetchData();
     } catch (err) {
       console.error(err);
-      setNotice({ type: "error", text: "Gagal memuat template mapel." });
+      showToast("error", "Gagal memuat template mapel.");
     } finally {
       setImportingTemplate(false);
     }
@@ -181,7 +191,7 @@ export default function MapelPage() {
     setKelompok("Wajib");
     setTingkatList([1, 2, 3, 4, 5, 6]);
     setUrutan(subjects.length + 1);
-    setNotice(null);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -192,7 +202,7 @@ export default function MapelPage() {
     setKelompok(sub.kelompok);
     setTingkatList(sub.tingkatList || [1, 2, 3, 4, 5, 6]);
     setUrutan(sub.urutan);
-    setNotice(null);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -206,18 +216,18 @@ export default function MapelPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setNotice(null);
+    setModalError(null);
 
     const cleanKode = kodeMapel.trim().toUpperCase();
     const cleanNama = namaMapel.trim();
 
     if (!cleanKode || !cleanNama) {
-      setNotice({ type: "error", text: "Kode dan Nama mapel wajib diisi." });
+      setModalError("Kode dan Nama mapel wajib diisi.");
       return;
     }
 
     if (tingkatList.length === 0) {
-      setNotice({ type: "error", text: "Pilih minimal 1 tingkat kelas." });
+      setModalError("Pilih minimal 1 tingkat kelas.");
       return;
     }
 
@@ -226,14 +236,18 @@ export default function MapelPage() {
         s.id !== editingSubject?.id && s.kodeMapel.toUpperCase() === cleanKode,
     );
     if (dup) {
-      setNotice({
-        type: "error",
-        text: `Kode mapel "${cleanKode}" sudah digunakan.`,
-      });
+      setModalError(`Kode mapel "${cleanKode}" sudah digunakan.`);
       return;
     }
 
     setSubmitting(true);
+    showToast(
+      "loading",
+      editingSubject
+        ? `Memperbarui mapel ${cleanNama}...`
+        : `Menyimpan mapel ${cleanNama}...`,
+    );
+
     try {
       const payload = {
         kodeMapel: cleanKode,
@@ -250,16 +264,18 @@ export default function MapelPage() {
       }
 
       setModalOpen(false);
-      setNotice({
-        type: "success",
-        text: editingSubject
+      showToast(
+        "success",
+        editingSubject
           ? `Mapel ${cleanNama} berhasil diperbarui.`
           : `Mapel ${cleanNama} berhasil ditambahkan.`,
-      });
+      );
       await fetchData();
     } catch (err) {
       console.error(err);
-      setNotice({ type: "error", text: "Gagal menyimpan mata pelajaran." });
+      const errMsg = "Gagal menyimpan mata pelajaran.";
+      setModalError(errMsg);
+      showToast("error", errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -267,137 +283,172 @@ export default function MapelPage() {
 
   const handleDelete = async (sub: SubjectData) => {
     if (!window.confirm(`Hapus mata pelajaran "${sub.namaMapel}"?`)) return;
+
+    showToast("loading", `Menghapus mapel ${sub.namaMapel}...`);
     try {
       await deleteDoc(doc(db, "subjects", sub.id));
-      setNotice({
-        type: "success",
-        text: `Mapel ${sub.namaMapel} berhasil dihapus.`,
-      });
+      showToast("success", `Mapel ${sub.namaMapel} berhasil dihapus.`);
       await fetchData();
     } catch (err) {
       console.error(err);
-      setNotice({ type: "error", text: "Gagal menghapus mata pelajaran." });
+      showToast("error", "Gagal menghapus mata pelajaran.");
     }
   };
 
   return (
     <ProtectedRoute allowedRoles={["admin"]}>
       <DashboardLayout title="Data Mata Pelajaran">
-        {notice && !modalOpen && (
-          <div
-            className={`mb-5 rounded-xl p-3.5 border flex items-start gap-2.5 text-sm ${
-              notice.type === "success"
-                ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                : "bg-red-50 border-red-200 text-red-700"
-            }`}
-          >
-            {notice.type === "success" ? (
-              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            )}
-            <span>{notice.text}</span>
+        {/* Toolbar & KPI Chips */}
+        <section className="glass-card mb-5 flex flex-col justify-between gap-3 rounded-[24px] p-4 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/75 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-sm">
+              <BookOpen className="h-3.5 w-3.5 text-blue-700" />
+              {subjects.length} Mapel
+            </span>
+            <span className="rounded-full border border-blue-200/70 bg-blue-50/80 px-3 py-1.5 text-xs font-bold text-blue-700">
+              {counts.wajib} Wajib
+            </span>
+            <span className="rounded-full border border-amber-200/70 bg-amber-50/80 px-3 py-1.5 text-xs font-bold text-amber-700">
+              {counts.mulok} Mulok
+            </span>
           </div>
-        )}
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-          <p className="text-sm text-slate-500">
-            Atur urutan tampil mata pelajaran pada lembar rapor dan tingkat
-            kelasnya.
-          </p>
           <div className="flex flex-wrap gap-2">
             <button
+              type="button"
               onClick={handleLoadTemplate}
               disabled={importingTemplate}
-              className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold px-4 py-2 rounded-xl text-sm flex items-center gap-2 transition cursor-pointer disabled:opacity-60"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/85 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100/90 disabled:opacity-60"
             >
               {importingTemplate ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Sparkles className="w-4 h-4" />
+                <Sparkles className="h-4 w-4" />
               )}
-              <span>Muat Template Mapel SD</span>
+              <span>Template Mapel SD</span>
             </button>
             <button
+              type="button"
               onClick={openCreateModal}
-              className="bg-blue-700 hover:bg-blue-800 text-white font-semibold px-4 py-2 rounded-xl text-sm flex items-center gap-2 transition cursor-pointer"
+              className={primaryBtnCls}
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="h-4 w-4" />
               <span>Tambah Mapel</span>
             </button>
           </div>
-        </div>
+        </section>
 
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        {/* Tabel Mapel */}
+        <section className="glass-card overflow-hidden rounded-[24px]">
           {loading ? (
-            <div className="p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+            <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+              <Loader2 className="h-5 w-5 animate-spin text-blue-700" />
               <span>Memuat mata pelajaran...</span>
             </div>
           ) : subjects.length === 0 ? (
-            <div className="p-12 text-center text-sm text-slate-500">
-              Belum ada mata pelajaran. Klik{" "}
-              <strong>Muat Template Mapel SD</strong> untuk mengisi daftar mapel
-              standar secara otomatis.
+            <div className="flex flex-col items-center gap-3 p-12 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/80 text-slate-400 ring-1 ring-slate-200/80">
+                <BookOpen className="h-6 w-6" />
+              </div>
+              <p className="text-sm font-semibold text-slate-700">
+                Belum ada mata pelajaran
+              </p>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleLoadTemplate}
+                  disabled={importingTemplate}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-500 hover:to-teal-500"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>Muat Template SD</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className={primaryBtnCls}
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Manual</span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase tracking-wider">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200/60 bg-white/45 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
                   <tr>
-                    <th className="px-4 py-3 font-semibold w-16">Urut</th>
-                    <th className="px-4 py-3 font-semibold">Kode</th>
-                    <th className="px-4 py-3 font-semibold">
-                      Nama Mata Pelajaran
-                    </th>
-                    <th className="px-4 py-3 font-semibold">Kelompok</th>
-                    <th className="px-4 py-3 font-semibold">Tingkat Kelas</th>
-                    <th className="px-4 py-3 font-semibold text-right">Aksi</th>
+                    <th className="w-16 px-5 py-3.5">No</th>
+                    <th className="px-4 py-3.5">Kode</th>
+                    <th className="px-4 py-3.5">Mata Pelajaran</th>
+                    <th className="px-4 py-3.5">Kelompok</th>
+                    <th className="px-4 py-3.5">Tingkat (1–6)</th>
+                    <th className="px-5 py-3.5 text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-200/50">
                   {subjects.map((sub) => (
-                    <tr key={sub.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 text-slate-500 font-medium">
-                        {sub.urutan}
+                    <tr key={sub.id} className="transition hover:bg-white/65">
+                      <td className="px-5 py-3.5 font-mono text-xs font-bold text-slate-400">
+                        {String(sub.urutan).padStart(2, "0")}
                       </td>
-                      <td className="px-4 py-3">
-                        <span className="font-mono text-xs font-semibold bg-slate-100 text-slate-700 px-2 py-1 rounded-md">
+                      <td className="px-4 py-3.5">
+                        <span className="inline-flex rounded-lg border border-slate-200/80 bg-white/90 px-2 py-0.5 font-mono text-xs font-bold text-slate-700 shadow-sm">
                           {sub.kodeMapel}
                         </span>
                       </td>
-                      <td className="px-4 py-3 font-semibold text-slate-800">
+                      <td className="px-4 py-3.5 font-semibold text-slate-800">
                         {sub.namaMapel}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3.5">
                         <span
-                          className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
                             sub.kelompok === "Wajib"
-                              ? "bg-blue-50 text-blue-700"
-                              : "bg-amber-50 text-amber-700"
+                              ? "border-blue-200/80 bg-blue-50 text-blue-700"
+                              : "border-amber-200/80 bg-amber-50 text-amber-700"
                           }`}
                         >
                           {sub.kelompok}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-600">
-                        Kelas {(sub.tingkatList || []).join(", ")}
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5, 6].map((t) => {
+                            const active = (sub.tingkatList || []).includes(t);
+                            return (
+                              <span
+                                key={t}
+                                className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ${
+                                  active
+                                    ? "bg-gradient-to-br from-slate-900 to-blue-800 text-white shadow-sm"
+                                    : "bg-slate-200/65 text-slate-400"
+                                }`}
+                              >
+                                {t}
+                              </span>
+                            );
+                          })}
+                        </div>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-5 py-3.5">
                         <div className="flex items-center justify-end gap-1">
                           <button
+                            type="button"
                             onClick={() => openEditModal(sub)}
-                            className="p-2 text-slate-600 hover:bg-blue-50 hover:text-blue-700 rounded-lg cursor-pointer"
+                            className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-blue-50 hover:text-blue-700"
                             title="Edit Mapel"
+                            aria-label={`Edit ${sub.namaMapel}`}
                           >
-                            <Pencil className="w-4 h-4" />
+                            <Pencil className="h-4 w-4" />
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleDelete(sub)}
-                            className="p-2 text-slate-600 hover:bg-red-50 hover:text-red-600 rounded-lg cursor-pointer"
+                            className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
                             title="Hapus Mapel"
+                            aria-label={`Hapus ${sub.namaMapel}`}
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
                       </td>
@@ -407,37 +458,38 @@ export default function MapelPage() {
               </table>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Modal */}
+        {/* Modal Tambah / Edit Mapel */}
         {modalOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-                <h3 className="font-bold text-slate-800">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-md overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
+              <div className="flex items-center justify-between border-b border-slate-200/70 px-6 py-4">
+                <h3 className="text-base font-bold text-slate-900">
                   {editingSubject
                     ? "Edit Mata Pelajaran"
                     : "Tambah Mata Pelajaran"}
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setModalOpen(false)}
-                  className="p-1 text-slate-400 hover:text-slate-600"
+                  className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
 
-              <form onSubmit={handleSubmit} className="p-6 space-y-4">
-                {notice && (
-                  <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-xs flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{notice.text}</span>
+              <form onSubmit={handleSubmit} className="space-y-4 p-6">
+                {modalError && (
+                  <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/90 p-3 text-xs font-medium text-red-700">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{modalError}</span>
                   </div>
                 )}
 
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       Kode <span className="text-red-500">*</span>
                     </label>
                     <input
@@ -445,12 +497,12 @@ export default function MapelPage() {
                       placeholder="MTK"
                       value={kodeMapel}
                       onChange={(e) => setKodeMapel(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={`${inputCls} font-mono uppercase`}
                       required
                     />
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       Kelompok
                     </label>
                     <select
@@ -458,7 +510,7 @@ export default function MapelPage() {
                       onChange={(e) =>
                         setKelompok(e.target.value as SubjectGroup)
                       }
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                      className={inputCls}
                     >
                       <option value="Wajib">Wajib</option>
                       <option value="Muatan Lokal">Muatan Lokal</option>
@@ -467,21 +519,21 @@ export default function MapelPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    Nama Mata Pelajaran <span className="text-red-500">*</span>
+                  <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                    Nama Mapel <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
-                    placeholder="Contoh: Bahasa Madura"
+                    placeholder="Bahasa Madura"
                     value={namaMapel}
                     onChange={(e) => setNamaMapel(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className={inputCls}
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                  <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                     Urutan di Rapor
                   </label>
                   <input
@@ -489,13 +541,13 @@ export default function MapelPage() {
                     min={1}
                     value={urutan}
                     onChange={(e) => setUrutan(Number(e.target.value))}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className={inputCls}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-2">
-                    Diberikan pada Tingkat Kelas
+                  <label className="mb-2 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                    Tingkat Kelas
                   </label>
                   <div className="flex flex-wrap gap-2">
                     {[1, 2, 3, 4, 5, 6].map((t) => {
@@ -505,33 +557,33 @@ export default function MapelPage() {
                           key={t}
                           type="button"
                           onClick={() => toggleTingkat(t)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                          className={`cursor-pointer rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
                             active
-                              ? "bg-blue-700 border-blue-700 text-white"
-                              : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"
+                              ? "border-transparent bg-gradient-to-r from-slate-900 to-blue-800 text-white shadow-sm"
+                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                           }`}
                         >
-                          Kelas {t}
+                          {t}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-2 pt-2">
+                <div className="flex justify-end gap-2 border-t border-slate-200/60 pt-3">
                   <button
                     type="button"
                     onClick={() => setModalOpen(false)}
-                    className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    className="cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white font-semibold px-5 py-2 rounded-xl text-sm flex items-center gap-2 cursor-pointer"
+                    className={primaryBtnCls}
                   >
-                    {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                     <span>Simpan</span>
                   </button>
                 </div>
@@ -539,6 +591,8 @@ export default function MapelPage() {
             </div>
           </div>
         )}
+
+        <FloatingToast toast={toast} onClose={clearToast} />
       </DashboardLayout>
     </ProtectedRoute>
   );

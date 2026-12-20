@@ -12,8 +12,8 @@ export default function CetakRaporPage() {
       <DashboardLayout title="Cetak Rapor PDF">
         <Suspense
           fallback={
-            <div className="bg-white rounded-2xl border border-slate-200 p-16 flex items-center justify-center gap-2 text-slate-500 text-sm">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+            <div className="glass-card flex items-center justify-center gap-2.5 rounded-[24px] p-16 text-sm text-slate-500">
+              <Loader2 className="h-5 w-5 animate-spin text-blue-700" />
               <span>Memuat halaman cetak...</span>
             </div>
           }

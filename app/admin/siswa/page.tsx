@@ -34,6 +34,7 @@ import {
   Download,
   Upload,
   FileSpreadsheet,
+  GraduationCap,
 } from "lucide-react";
 
 const AGAMA_LIST = [
@@ -69,6 +70,12 @@ interface ImportPreviewRow {
   displayNisn: string;
   error: string | null;
 }
+
+const inputCls =
+  "w-full rounded-xl border border-slate-200/90 bg-white/85 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] transition focus:border-blue-500/50 focus:bg-white focus:ring-2 focus:ring-blue-600/20 focus:outline-none";
+
+const primaryBtnCls =
+  "inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-slate-900 via-blue-900 to-blue-800 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_10px_22px_-10px_rgba(15,23,42,0.5),inset_0_1px_0_rgba(255,255,255,0.2)] transition hover:from-slate-800 hover:via-blue-800 hover:to-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer";
 
 function normalizeText(value: unknown): string {
   return String(value ?? "").trim();
@@ -119,6 +126,7 @@ export default function SiswaPage() {
   );
   const [form, setForm] = useState<StudentForm>(emptyForm);
   const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [previewRows, setPreviewRows] = useState<ImportPreviewRow[]>([]);
@@ -187,11 +195,21 @@ export default function SiswaPage() {
     });
   }, [students, filterClass, search]);
 
+  const genderCounts = useMemo(() => {
+    let male = 0;
+    let female = 0;
+    for (const s of filteredStudents) {
+      if (s.jenisKelamin === "L") male++;
+      else if (s.jenisKelamin === "P") female++;
+    }
+    return { male, female };
+  }, [filteredStudents]);
+
   const openCreateModal = () => {
     if (classes.length === 0) {
       setNotice({
         type: "error",
-        text: "Buat minimal 1 Data Kelas terlebih dahulu sebelum menambahkan siswa.",
+        text: "Buat minimal 1 Data Kelas terlebih dahulu.",
       });
       return;
     }
@@ -200,7 +218,7 @@ export default function SiswaPage() {
       ...emptyForm,
       classId: filterClass !== "all" ? filterClass : classes[0].id,
     });
-    setNotice(null);
+    setModalError(null);
     setModalOpen(true);
   };
 
@@ -219,19 +237,17 @@ export default function SiswaPage() {
       namaIbu: s.namaIbu || "",
       classId: s.classId || "",
     });
-    setNotice(null);
+    setModalError(null);
     setModalOpen(true);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setModalError(null);
     setNotice(null);
 
     if (!form.namaLengkap.trim() || !form.classId) {
-      setNotice({
-        type: "error",
-        text: "Nama lengkap dan Kelas wajib diisi.",
-      });
+      setModalError("Nama lengkap dan Kelas wajib diisi.");
       return;
     }
 
@@ -267,7 +283,7 @@ export default function SiswaPage() {
       await fetchData();
     } catch (err) {
       console.error(err);
-      setNotice({ type: "error", text: "Gagal menyimpan data siswa." });
+      setModalError("Gagal menyimpan data siswa.");
     } finally {
       setSubmitting(false);
     }
@@ -401,7 +417,7 @@ export default function SiswaPage() {
         const seenNis = new Set<string>();
 
         const parsed: ImportPreviewRow[] = rows.map((raw, index) => {
-          const rowNum = index + 2; // baris 1 adalah header
+          const rowNum = index + 2;
           const nis = normalizeText(getColumnValue(raw, ["nis"]));
           const nisn = normalizeText(getColumnValue(raw, ["nisn"]));
           const namaLengkap = normalizeText(
@@ -475,7 +491,7 @@ export default function SiswaPage() {
         console.error(err);
         setNotice({
           type: "error",
-          text: "File Excel tidak dapat dibaca. Pastikan formatnya .xlsx, .xls, atau .csv.",
+          text: "File Excel tidak dapat dibaca. Gunakan format .xlsx, .xls, atau .csv.",
         });
       } finally {
         if (fileInputRef.current) fileInputRef.current.value = "";
@@ -507,7 +523,7 @@ export default function SiswaPage() {
       setPreviewRows([]);
       setNotice({
         type: "success",
-        text: `Berhasil mengimpor ${validImportRows.length} data siswa ke database.`,
+        text: `Berhasil mengimpor ${validImportRows.length} data siswa.`,
       });
       await fetchData();
     } catch (err) {
@@ -524,194 +540,271 @@ export default function SiswaPage() {
   return (
     <ProtectedRoute allowedRoles={["admin"]}>
       <DashboardLayout title="Data Siswa">
-        {notice && !modalOpen && !importModalOpen && (
+        {notice && (
           <div
-            className={`mb-5 rounded-xl p-3.5 border flex items-start gap-2.5 text-sm ${
+            className={`glass-subcard mb-5 flex items-start justify-between gap-2 rounded-2xl p-3.5 text-sm ${
               notice.type === "success"
-                ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                : "bg-red-50 border-red-200 text-red-700"
+                ? "border-emerald-200/80 bg-emerald-50/80 text-emerald-800"
+                : "border-red-200/80 bg-red-50/80 text-red-700"
             }`}
           >
-            {notice.type === "success" ? (
-              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            )}
-            <span>{notice.text}</span>
+            <div className="flex items-start gap-2.5">
+              {notice.type === "success" ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+              )}
+              <span className="font-medium">{notice.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="cursor-pointer rounded-lg p-0.5 text-slate-400 hover:bg-white/60 hover:text-slate-600"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         )}
 
-        {/* Toolbar */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 mb-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-col sm:flex-row gap-2.5 flex-1">
-            <div className="relative flex-1 max-w-xs">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Cari nama, NIS, NISN..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+        {/* Toolbar & Stat Chips */}
+        <section className="glass-card mb-5 space-y-3 rounded-[24px] p-4">
+          <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
+            <div className="flex flex-1 flex-col gap-2.5 sm:flex-row">
+              <div className="relative max-w-xs flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Cari nama, NIS, NISN..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className={`${inputCls} pl-10`}
+                />
+              </div>
+
+              <select
+                value={filterClass}
+                onChange={(e) => setFilterClass(e.target.value)}
+                className={`${inputCls} sm:w-48`}
+              >
+                <option value="all">Semua Kelas ({students.length})</option>
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Kelas {c.namaKelas}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <select
-              value={filterClass}
-              onChange={(e) => setFilterClass(e.target.value)}
-              className="px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="all">Semua Kelas ({students.length})</option>
-              {classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Kelas {c.namaKelas}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/90 bg-white/80 px-3.5 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-white"
+              >
+                <Download className="h-4 w-4" />
+                <span>Template</span>
+              </button>
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-3.5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-500 hover:to-teal-500">
+                <Upload className="h-4 w-4" />
+                <span>Import Excel</span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className={primaryBtnCls}
+              >
+                <Plus className="h-4 w-4" />
+                <span>Tambah</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={handleDownloadTemplate}
-              className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold px-3.5 py-2 rounded-xl text-sm flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              <span>Template Excel</span>
-            </button>
-
-            <label className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3.5 py-2 rounded-xl text-sm flex items-center gap-1.5 transition cursor-pointer">
-              <Upload className="w-4 h-4" />
-              <span>Import Excel</span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-            </label>
-
-            <button
-              onClick={openCreateModal}
-              className="bg-blue-700 hover:bg-blue-800 text-white font-semibold px-4 py-2 rounded-xl text-sm flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Siswa</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/75 px-3 py-1 text-[11px] font-bold text-slate-800 shadow-sm">
+              <GraduationCap className="h-3.5 w-3.5 text-blue-700" />
+              {filteredStudents.length} Siswa
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200/70 bg-blue-50/80 px-3 py-1 text-[11px] font-bold text-blue-700">
+              <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />L :{" "}
+              {genderCounts.male}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200/70 bg-rose-50/80 px-3 py-1 text-[11px] font-bold text-rose-700">
+              <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />P :{" "}
+              {genderCounts.female}
+            </span>
           </div>
-        </div>
+        </section>
 
-        {/* Tabel */}
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        {/* Tabel Siswa */}
+        <section className="glass-card overflow-hidden rounded-[24px]">
           {loading ? (
-            <div className="p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
-              <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+            <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+              <Loader2 className="h-5 w-5 animate-spin text-blue-700" />
               <span>Memuat data siswa...</span>
             </div>
           ) : filteredStudents.length === 0 ? (
-            <div className="p-12 text-center text-sm text-slate-500">
-              Belum ada data siswa yang cocok. Tambahkan manual atau gunakan
-              tombol <strong>Import Excel</strong>.
+            <div className="flex flex-col items-center gap-3 p-12 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/80 text-slate-400 ring-1 ring-slate-200/80">
+                <GraduationCap className="h-6 w-6" />
+              </div>
+              <p className="text-sm font-semibold text-slate-700">
+                Belum ada data siswa
+              </p>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadTemplate}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Template Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className={primaryBtnCls}
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Siswa</span>
+                </button>
+              </div>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase tracking-wider">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-slate-200/60 bg-white/45 text-[11px] font-bold tracking-wider text-slate-500 uppercase">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">NIS / NISN</th>
-                    <th className="px-4 py-3 font-semibold">Nama Lengkap</th>
-                    <th className="px-4 py-3 font-semibold">JK</th>
-                    <th className="px-4 py-3 font-semibold">Kelas</th>
-                    <th className="px-4 py-3 font-semibold">TTL</th>
-                    <th className="px-4 py-3 font-semibold text-right">Aksi</th>
+                    <th className="px-5 py-3.5">Nama Lengkap</th>
+                    <th className="px-4 py-3.5">NIS / NISN</th>
+                    <th className="px-4 py-3.5">JK</th>
+                    <th className="px-4 py-3.5">Kelas</th>
+                    <th className="px-4 py-3.5">TTL</th>
+                    <th className="px-5 py-3.5 text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredStudents.map((s) => (
-                    <tr key={s.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-mono text-xs text-slate-600">
-                        <div>{s.nis || "-"}</div>
-                        <div className="text-slate-400">{s.nisn || "-"}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-800">
-                          {s.namaLengkap}
-                        </p>
-                        <p className="text-xs text-slate-400">{s.agama}</p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-                            s.jenisKelamin === "L"
-                              ? "bg-blue-50 text-blue-700"
-                              : "bg-pink-50 text-pink-700"
-                          }`}
-                        >
-                          {s.jenisKelamin}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-medium text-slate-700">
-                        {classMap.get(s.classId) || "-"}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-600">
-                        {s.tempatLahir || "-"}
-                        {s.tanggalLahir ? `, ${s.tanggalLahir}` : ""}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => openEditModal(s)}
-                            className="p-2 text-slate-600 hover:bg-blue-50 hover:text-blue-700 rounded-lg cursor-pointer"
-                            title="Edit Siswa"
+                <tbody className="divide-y divide-slate-200/50">
+                  {filteredStudents.map((s) => {
+                    const isMale = s.jenisKelamin === "L";
+                    return (
+                      <tr key={s.id} className="transition hover:bg-white/65">
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <div
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ring-1 ring-white ${
+                                isMale
+                                  ? "bg-blue-100 text-blue-800"
+                                  : "bg-rose-100 text-rose-700"
+                              }`}
+                            >
+                              {(s.namaLengkap || "S").charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-slate-900">
+                                {s.namaLengkap}
+                              </p>
+                              <p className="text-[11px] font-medium text-slate-400">
+                                {s.agama}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-xs text-slate-600">
+                          <div className="font-semibold text-slate-700">
+                            {s.nis || "-"}
+                          </div>
+                          <div className="text-slate-400">{s.nisn || "-"}</div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ${
+                              isMale
+                                ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80"
+                                : "bg-rose-50 text-rose-700 ring-1 ring-rose-200/80"
+                            }`}
                           >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(s)}
-                            className="p-2 text-slate-600 hover:bg-red-50 hover:text-red-600 rounded-lg cursor-pointer"
-                            title="Hapus Siswa"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            {s.jenisKelamin}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span className="inline-flex rounded-lg bg-white/85 px-2.5 py-1 text-xs font-bold text-slate-800 ring-1 ring-slate-200/80">
+                            {classMap.get(s.classId) || "-"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-slate-600">
+                          {s.tempatLahir || "-"}
+                          {s.tanggalLahir ? `, ${s.tanggalLahir}` : ""}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(s)}
+                              className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-blue-50 hover:text-blue-700"
+                              title="Edit Siswa"
+                              aria-label={`Edit ${s.namaLengkap}`}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(s)}
+                              className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
+                              title="Hapus Siswa"
+                              aria-label={`Hapus ${s.namaLengkap}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
-        </div>
+        </section>
 
         {/* Modal Tambah / Edit Manual */}
         {modalOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-                <h3 className="font-bold text-slate-800">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
+            <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200/70 px-6 py-4">
+                <h3 className="text-base font-bold text-slate-900">
                   {editingStudent ? "Edit Data Siswa" : "Tambah Siswa Baru"}
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setModalOpen(false)}
-                  className="p-1 text-slate-400 hover:text-slate-600"
+                  className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
 
               <form
                 onSubmit={handleSubmit}
-                className="p-6 overflow-y-auto space-y-4"
+                className="space-y-4 overflow-y-auto p-6"
               >
-                {notice && (
-                  <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-xs flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{notice.text}</span>
+                {modalError && (
+                  <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/90 p-3 text-xs font-medium text-red-700">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{modalError}</span>
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       Nama Lengkap <span className="text-red-500">*</span>
                     </label>
                     <input
@@ -720,13 +813,13 @@ export default function SiswaPage() {
                       onChange={(e) =>
                         setForm((p) => ({ ...p, namaLengkap: e.target.value }))
                       }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={inputCls}
                       required
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       NIS
                     </label>
                     <input
@@ -735,12 +828,12 @@ export default function SiswaPage() {
                       onChange={(e) =>
                         setForm((p) => ({ ...p, nis: e.target.value }))
                       }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={`${inputCls} font-mono`}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       NISN
                     </label>
                     <input
@@ -749,12 +842,12 @@ export default function SiswaPage() {
                       onChange={(e) =>
                         setForm((p) => ({ ...p, nisn: e.target.value }))
                       }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={`${inputCls} font-mono`}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       Kelas <span className="text-red-500">*</span>
                     </label>
                     <select
@@ -762,7 +855,7 @@ export default function SiswaPage() {
                       onChange={(e) =>
                         setForm((p) => ({ ...p, classId: e.target.value }))
                       }
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                      className={inputCls}
                       required
                     >
                       {classes.map((c) => (
@@ -773,9 +866,9 @@ export default function SiswaPage() {
                     </select>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                         JK
                       </label>
                       <select
@@ -786,14 +879,14 @@ export default function SiswaPage() {
                             jenisKelamin: e.target.value as Gender,
                           }))
                         }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                        className={inputCls}
                       >
-                        <option value="L">Laki-laki (L)</option>
-                        <option value="P">Perempuan (P)</option>
+                        <option value="L">Laki-laki</option>
+                        <option value="P">Perempuan</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1">
+                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                         Agama
                       </label>
                       <select
@@ -801,7 +894,7 @@ export default function SiswaPage() {
                         onChange={(e) =>
                           setForm((p) => ({ ...p, agama: e.target.value }))
                         }
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                        className={inputCls}
                       >
                         {AGAMA_LIST.map((ag) => (
                           <option key={ag} value={ag}>
@@ -813,7 +906,7 @@ export default function SiswaPage() {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       Tempat Lahir
                     </label>
                     <input
@@ -822,12 +915,12 @@ export default function SiswaPage() {
                       onChange={(e) =>
                         setForm((p) => ({ ...p, tempatLahir: e.target.value }))
                       }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={inputCls}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       Tanggal Lahir
                     </label>
                     <input
@@ -836,12 +929,12 @@ export default function SiswaPage() {
                       onChange={(e) =>
                         setForm((p) => ({ ...p, tanggalLahir: e.target.value }))
                       }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={inputCls}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       Nama Ayah
                     </label>
                     <input
@@ -850,12 +943,12 @@ export default function SiswaPage() {
                       onChange={(e) =>
                         setForm((p) => ({ ...p, namaAyah: e.target.value }))
                       }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={inputCls}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       Nama Ibu
                     </label>
                     <input
@@ -864,12 +957,12 @@ export default function SiswaPage() {
                       onChange={(e) =>
                         setForm((p) => ({ ...p, namaIbu: e.target.value }))
                       }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={inputCls}
                     />
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
                       Alamat
                     </label>
                     <textarea
@@ -878,25 +971,25 @@ export default function SiswaPage() {
                       onChange={(e) =>
                         setForm((p) => ({ ...p, alamat: e.target.value }))
                       }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className={inputCls}
                     />
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <div className="flex justify-end gap-2 border-t border-slate-200/60 pt-3">
                   <button
                     type="button"
                     onClick={() => setModalOpen(false)}
-                    className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    className="cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white font-semibold px-5 py-2 rounded-xl text-sm flex items-center gap-2 cursor-pointer"
+                    className={primaryBtnCls}
                   >
-                    {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                     <span>Simpan</span>
                   </button>
                 </div>
@@ -907,71 +1000,73 @@ export default function SiswaPage() {
 
         {/* Modal Pratinjau Import Excel */}
         {importModalOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2">
-                  <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
-                  <h3 className="font-bold text-slate-800">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
+            <div className="flex max-h-[85dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
+              <div className="flex shrink-0 items-center justify-between border-b border-slate-200/70 px-6 py-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-sm">
+                    <FileSpreadsheet className="h-4 w-4" />
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">
                     Pratinjau Import Excel
                   </h3>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setImportModalOpen(false)}
-                  className="p-1 text-slate-400 hover:text-slate-600"
+                  className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
 
-              <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 text-xs flex flex-wrap gap-4 shrink-0">
-                <span>
-                  Total baris: <strong>{previewRows.length}</strong>
+              <div className="flex shrink-0 flex-wrap gap-2 border-b border-slate-200/60 bg-slate-50/70 px-6 py-3 text-xs">
+                <span className="rounded-full bg-white px-3 py-1 font-bold text-slate-700 ring-1 ring-slate-200">
+                  Total: {previewRows.length}
                 </span>
-                <span className="text-emerald-700">
-                  Siap impor: <strong>{validImportRows.length}</strong>
+                <span className="rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-700">
+                  Valid: {validImportRows.length}
                 </span>
-                <span className="text-red-600">
-                  Dilewati / error:{" "}
-                  <strong>{previewRows.length - validImportRows.length}</strong>
+                <span className="rounded-full bg-red-100 px-3 py-1 font-bold text-red-700">
+                  Error: {previewRows.length - validImportRows.length}
                 </span>
               </div>
 
-              <div className="overflow-y-auto flex-1">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 sticky top-0 text-slate-600 border-b border-slate-200">
+              <div className="flex-1 overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 border-b border-slate-200/70 bg-slate-50/95 text-[11px] font-bold tracking-wider text-slate-500 uppercase backdrop-blur">
                     <tr>
-                      <th className="px-4 py-2">Baris</th>
-                      <th className="px-4 py-2">NISN</th>
-                      <th className="px-4 py-2">Nama</th>
-                      <th className="px-4 py-2">Kelas</th>
-                      <th className="px-4 py-2">Status Validasi</th>
+                      <th className="px-4 py-2.5">Baris</th>
+                      <th className="px-4 py-2.5">NISN</th>
+                      <th className="px-4 py-2.5">Nama</th>
+                      <th className="px-4 py-2.5">Kelas</th>
+                      <th className="px-4 py-2.5">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {previewRows.map((row) => (
                       <tr
                         key={row.rowNum}
-                        className={row.error ? "bg-red-50/50" : ""}
+                        className={row.error ? "bg-red-50/60" : ""}
                       >
-                        <td className="px-4 py-2 text-slate-500">
+                        <td className="px-4 py-2.5 font-mono text-slate-500">
                           {row.rowNum}
                         </td>
-                        <td className="px-4 py-2 font-mono">
+                        <td className="px-4 py-2.5 font-mono">
                           {row.displayNisn}
                         </td>
-                        <td className="px-4 py-2 font-medium text-slate-800">
+                        <td className="px-4 py-2.5 font-semibold text-slate-800">
                           {row.displayNama}
                         </td>
-                        <td className="px-4 py-2">{row.displayKelas}</td>
-                        <td className="px-4 py-2">
+                        <td className="px-4 py-2.5">{row.displayKelas}</td>
+                        <td className="px-4 py-2.5">
                           {row.error ? (
-                            <span className="text-red-600 font-medium">
+                            <span className="font-semibold text-red-600">
                               {row.error}
                             </span>
                           ) : (
-                            <span className="text-emerald-700 font-semibold">
-                              Siap diimpor
+                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
+                              Siap
                             </span>
                           )}
                         </td>
@@ -981,20 +1076,22 @@ export default function SiswaPage() {
                 </table>
               </div>
 
-              <div className="px-6 py-4 border-t border-slate-200 flex justify-end gap-2 shrink-0">
+              <div className="flex shrink-0 justify-end gap-2 border-t border-slate-200/60 px-6 py-4">
                 <button
+                  type="button"
                   onClick={() => setImportModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  className="cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
                 >
                   Batal
                 </button>
                 <button
+                  type="button"
                   onClick={handleConfirmImport}
                   disabled={importing || validImportRows.length === 0}
-                  className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-semibold px-5 py-2 rounded-xl text-sm flex items-center gap-2 cursor-pointer"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-500 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {importing && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>Impor {validImportRows.length} Siswa Valid</span>
+                  {importing && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <span>Impor {validImportRows.length} Valid</span>
                 </button>
               </div>
             </div>
