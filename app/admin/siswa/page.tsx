@@ -14,6 +14,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   updateDoc,
   writeBatch,
@@ -24,7 +25,7 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
 import FloatingToast, { useToast } from "@/components/FloatingToast";
 import ConfirmModal, { useConfirm } from "@/components/ConfirmModal";
-import { ClassData, Gender, StudentData } from "@/types";
+import { ClassData, Gender, SchoolSettings, StudentData } from "@/types";
 import {
   Plus,
   Pencil,
@@ -37,6 +38,9 @@ import {
   Upload,
   FileSpreadsheet,
   GraduationCap,
+  Copy,
+  MapPin,
+  CheckCircle2,
 } from "lucide-react";
 
 const AGAMA_LIST = [
@@ -48,7 +52,30 @@ const AGAMA_LIST = [
   "Konghucu",
 ];
 
-type StudentForm = Omit<StudentData, "id">;
+interface StudentForm {
+  nis: string;
+  nisn: string;
+  namaLengkap: string;
+  jenisKelamin: Gender;
+  tempatLahir: string;
+  tanggalLahir: string;
+  agama: string;
+  pendidikanSebelumnya: string;
+  alamat: string;
+  namaAyah: string;
+  namaIbu: string;
+  pekerjaanAyah: string;
+  pekerjaanIbu: string;
+  alamatOrtuJalan: string;
+  alamatOrtuDesa: string;
+  alamatOrtuKecamatan: string;
+  alamatOrtuKabupaten: string;
+  alamatOrtuProvinsi: string;
+  namaWali: string;
+  pekerjaanWali: string;
+  alamatWali: string;
+  classId: string;
+}
 
 const emptyForm: StudentForm = {
   nis: "",
@@ -58,9 +85,20 @@ const emptyForm: StudentForm = {
   tempatLahir: "",
   tanggalLahir: "",
   agama: "Islam",
+  pendidikanSebelumnya: "",
   alamat: "",
   namaAyah: "",
   namaIbu: "",
+  pekerjaanAyah: "",
+  pekerjaanIbu: "",
+  alamatOrtuJalan: "",
+  alamatOrtuDesa: "",
+  alamatOrtuKecamatan: "",
+  alamatOrtuKabupaten: "",
+  alamatOrtuProvinsi: "",
+  namaWali: "",
+  pekerjaanWali: "",
+  alamatWali: "",
   classId: "",
 };
 
@@ -114,6 +152,20 @@ function getColumnValue(
   return "";
 }
 
+function isIdentityComplete(s: StudentData): boolean {
+  return Boolean(
+    s.namaAyah?.trim() &&
+    s.namaIbu?.trim() &&
+    s.pekerjaanAyah?.trim() &&
+    s.pekerjaanIbu?.trim() &&
+    (s.alamatOrtuJalan?.trim() || s.alamat?.trim()) &&
+    s.alamatOrtuDesa?.trim() &&
+    s.alamatOrtuKecamatan?.trim() &&
+    s.alamatOrtuKabupaten?.trim() &&
+    s.alamatOrtuProvinsi?.trim(),
+  );
+}
+
 export default function SiswaPage() {
   const { toast, showToast, clearToast } = useToast();
   const { confirmState, confirm, closeConfirm } = useConfirm();
@@ -124,6 +176,9 @@ export default function SiswaPage() {
 
   const [students, setStudents] = useState<StudentData[]>([]);
   const [classes, setClasses] = useState<ClassData[]>([]);
+  const [schoolSettings, setSchoolSettings] = useState<SchoolSettings | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
 
   const [filterClass, setFilterClass] = useState("all");
@@ -167,6 +222,15 @@ export default function SiswaPage() {
 
       setClasses(classList);
       setStudents(studentList);
+
+      try {
+        const settingsSnap = await getDoc(doc(db, "settings", "sekolah"));
+        if (settingsSnap.exists()) {
+          setSchoolSettings(settingsSnap.data() as SchoolSettings);
+        }
+      } catch {
+        // Biarkan schoolSettings null jika gagal dibaca
+      }
     } catch (err) {
       console.error(err);
       showToastRef.current("error", "Gagal memuat data siswa.");
@@ -181,8 +245,8 @@ export default function SiswaPage() {
     init();
   }, [fetchData]);
 
-  const classMap = useMemo(
-    () => new Map(classes.map((c) => [c.id, c.namaKelas])),
+  const classById = useMemo(
+    () => new Map(classes.map((c) => [c.id, c])),
     [classes],
   );
 
@@ -233,13 +297,46 @@ export default function SiswaPage() {
       tempatLahir: s.tempatLahir || "",
       tanggalLahir: s.tanggalLahir || "",
       agama: s.agama || "Islam",
+      pendidikanSebelumnya: s.pendidikanSebelumnya || "",
       alamat: s.alamat || "",
       namaAyah: s.namaAyah || "",
       namaIbu: s.namaIbu || "",
+      pekerjaanAyah: s.pekerjaanAyah || "",
+      pekerjaanIbu: s.pekerjaanIbu || "",
+      alamatOrtuJalan: s.alamatOrtuJalan || "",
+      alamatOrtuDesa: s.alamatOrtuDesa || "",
+      alamatOrtuKecamatan: s.alamatOrtuKecamatan || "",
+      alamatOrtuKabupaten: s.alamatOrtuKabupaten || "",
+      alamatOrtuProvinsi: s.alamatOrtuProvinsi || "",
+      namaWali: s.namaWali || "",
+      pekerjaanWali: s.pekerjaanWali || "",
+      alamatWali: s.alamatWali || "",
       classId: s.classId || "",
     });
     setModalError(null);
     setModalOpen(true);
+  };
+
+  const handleCopyAddressToOrtu = () => {
+    setForm((prev) => ({
+      ...prev,
+      alamatOrtuJalan: prev.alamat.trim(),
+    }));
+  };
+
+  const handleFillDefaultRegion = () => {
+    const desa = schoolSettings?.desaKelurahan?.trim() || "Bates";
+    const kecamatan = schoolSettings?.kecamatan?.trim() || "Blega";
+    const kabupaten = schoolSettings?.kabupatenKota?.trim() || "Bangkalan";
+    const provinsi = schoolSettings?.provinsi?.trim() || "Jawa Timur";
+
+    setForm((prev) => ({
+      ...prev,
+      alamatOrtuDesa: prev.alamatOrtuDesa.trim() || desa,
+      alamatOrtuKecamatan: prev.alamatOrtuKecamatan.trim() || kecamatan,
+      alamatOrtuKabupaten: prev.alamatOrtuKabupaten.trim() || kabupaten,
+      alamatOrtuProvinsi: prev.alamatOrtuProvinsi.trim() || provinsi,
+    }));
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -259,9 +356,20 @@ export default function SiswaPage() {
       tempatLahir: form.tempatLahir.trim(),
       tanggalLahir: form.tanggalLahir.trim(),
       agama: form.agama,
+      pendidikanSebelumnya: form.pendidikanSebelumnya.trim(),
       alamat: form.alamat.trim(),
       namaAyah: form.namaAyah.trim(),
       namaIbu: form.namaIbu.trim(),
+      pekerjaanAyah: form.pekerjaanAyah.trim(),
+      pekerjaanIbu: form.pekerjaanIbu.trim(),
+      alamatOrtuJalan: form.alamatOrtuJalan.trim(),
+      alamatOrtuDesa: form.alamatOrtuDesa.trim(),
+      alamatOrtuKecamatan: form.alamatOrtuKecamatan.trim(),
+      alamatOrtuKabupaten: form.alamatOrtuKabupaten.trim(),
+      alamatOrtuProvinsi: form.alamatOrtuProvinsi.trim(),
+      namaWali: form.namaWali.trim(),
+      pekerjaanWali: form.pekerjaanWali.trim(),
+      alamatWali: form.alamatWali.trim(),
       classId: form.classId,
     };
 
@@ -275,9 +383,9 @@ export default function SiswaPage() {
 
     try {
       if (editingStudent) {
-        await updateDoc(doc(db, "students", editingStudent.id), payload);
+        await updateDoc(doc(db, "students", editingStudent.id), { ...payload });
       } else {
-        await addDoc(collection(db, "students"), payload);
+        await addDoc(collection(db, "students"), { ...payload });
       }
 
       setModalOpen(false);
@@ -299,7 +407,7 @@ export default function SiswaPage() {
   };
 
   const handleDelete = async (s: StudentData) => {
-    const namaKelas = classMap.get(s.classId);
+    const namaKelas = classById.get(s.classId)?.namaKelas;
     const ok = await confirm({
       title: "Hapus Data Siswa",
       message:
@@ -334,12 +442,23 @@ export default function SiswaPage() {
         NISN: "0171234567",
         "Nama Lengkap": "Ahmad Fauzi",
         JK: "L",
-        "Tempat Lahir": "Sumenep",
+        "Tempat Lahir": "Bangkalan",
         "Tanggal Lahir": "2019-05-12",
         Agama: "Islam",
-        Alamat: "Desa Contoh RT 01/02",
+        "Pendidikan Sebelumnya": "TK Dharma Wanita",
+        Alamat: "Dusun Mangkaan RT 01/02",
         "Nama Ayah": "Bapak Ahmad",
         "Nama Ibu": "Ibu Ahmad",
+        "Pekerjaan Ayah": "Wiraswasta",
+        "Pekerjaan Ibu": "Rumah Tangga",
+        "Alamat Ortu Jalan": "Dusun Mangkaan RT 01/02",
+        "Kelurahan/Desa Ortu": "Bates",
+        "Kecamatan Ortu": "Blega",
+        "Kabupaten/Kota Ortu": "Bangkalan",
+        "Provinsi Ortu": "Jawa Timur",
+        "Nama Wali": "",
+        "Pekerjaan Wali": "",
+        "Alamat Wali": "",
         Kelas: contohKelas,
       },
       {
@@ -347,12 +466,23 @@ export default function SiswaPage() {
         NISN: "0177654321",
         "Nama Lengkap": "Siti Nurhaliza",
         JK: "P",
-        "Tempat Lahir": "Sumenep",
+        "Tempat Lahir": "Bangkalan",
         "Tanggal Lahir": "2019-08-21",
         Agama: "Islam",
-        Alamat: "Desa Contoh RT 03/01",
+        "Pendidikan Sebelumnya": "",
+        Alamat: "Dusun Mangkaan RT 03/01",
         "Nama Ayah": "Bapak Siti",
         "Nama Ibu": "Ibu Siti",
+        "Pekerjaan Ayah": "Petani",
+        "Pekerjaan Ibu": "Rumah Tangga",
+        "Alamat Ortu Jalan": "Dusun Mangkaan RT 03/01",
+        "Kelurahan/Desa Ortu": "Bates",
+        "Kecamatan Ortu": "Blega",
+        "Kabupaten/Kota Ortu": "Bangkalan",
+        "Provinsi Ortu": "Jawa Timur",
+        "Nama Wali": "",
+        "Pekerjaan Wali": "",
+        "Alamat Wali": "",
         Kelas: contohKelas,
       },
     ];
@@ -366,9 +496,20 @@ export default function SiswaPage() {
       { wch: 15 },
       { wch: 15 },
       { wch: 10 },
-      { wch: 26 },
+      { wch: 22 },
+      { wch: 24 },
       { wch: 18 },
       { wch: 18 },
+      { wch: 18 },
+      { wch: 18 },
+      { wch: 24 },
+      { wch: 18 },
+      { wch: 16 },
+      { wch: 18 },
+      { wch: 16 },
+      { wch: 18 },
+      { wch: 18 },
+      { wch: 22 },
       { wch: 10 },
     ];
 
@@ -385,6 +526,16 @@ export default function SiswaPage() {
         Keterangan: "Gunakan format YYYY-MM-DD (contoh: 2019-05-12).",
       },
       {
+        Kolom: "Pendidikan Sebelumnya & Wali",
+        Keterangan:
+          "Opsional. Kosongkan jika tidak ada (data wali akan tercetak '-' di rapor Kelas 1).",
+      },
+      {
+        Kolom: "Alamat Ortu Jalan",
+        Keterangan:
+          "Opsional. Jika dikosongkan, cetakan Identitas 2 otomatis memakai kolom Alamat.",
+      },
+      {
         Kolom: "Kelas",
         Keterangan: `Wajib sama persis dengan nama kelas di aplikasi. Kelas aktif saat ini: ${
           classes.length > 0
@@ -394,7 +545,7 @@ export default function SiswaPage() {
       },
     ];
     const wsPetunjuk = XLSX.utils.json_to_sheet(petunjukRows);
-    wsPetunjuk["!cols"] = [{ wch: 18 }, { wch: 80 }];
+    wsPetunjuk["!cols"] = [{ wch: 28 }, { wch: 82 }];
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, wsData, "Data Siswa");
@@ -457,9 +608,69 @@ export default function SiswaPage() {
           );
           const agama =
             normalizeText(getColumnValue(raw, ["agama"])) || "Islam";
-          const alamat = normalizeText(getColumnValue(raw, ["alamat"]));
+          const pendidikanSebelumnya = normalizeText(
+            getColumnValue(raw, [
+              "pendidikan sebelumnya",
+              "asal tk",
+              "sekolah asal",
+            ]),
+          );
+          const alamat = normalizeText(
+            getColumnValue(raw, [
+              "alamat",
+              "alamat peserta didik",
+              "alamat siswa",
+            ]),
+          );
           const namaAyah = normalizeText(getColumnValue(raw, ["nama ayah"]));
           const namaIbu = normalizeText(getColumnValue(raw, ["nama ibu"]));
+          const pekerjaanAyah = normalizeText(
+            getColumnValue(raw, ["pekerjaan ayah"]),
+          );
+          const pekerjaanIbu = normalizeText(
+            getColumnValue(raw, ["pekerjaan ibu"]),
+          );
+          const alamatOrtuJalan = normalizeText(
+            getColumnValue(raw, [
+              "alamat ortu jalan",
+              "jalan orang tua",
+              "alamat orang tua",
+              "jalan",
+            ]),
+          );
+          const alamatOrtuDesa = normalizeText(
+            getColumnValue(raw, [
+              "kelurahan/desa ortu",
+              "desa/kelurahan ortu",
+              "kelurahan/desa",
+              "desa/kelurahan",
+              "desa",
+              "kelurahan",
+            ]),
+          );
+          const alamatOrtuKecamatan = normalizeText(
+            getColumnValue(raw, ["kecamatan ortu", "kecamatan"]),
+          );
+          const alamatOrtuKabupaten = normalizeText(
+            getColumnValue(raw, [
+              "kabupaten/kota ortu",
+              "kabupaten/kota",
+              "kabupaten",
+              "kota",
+            ]),
+          );
+          const alamatOrtuProvinsi = normalizeText(
+            getColumnValue(raw, ["provinsi ortu", "provinsi"]),
+          );
+          const namaWali = normalizeText(
+            getColumnValue(raw, ["nama wali", "wali"]),
+          );
+          const pekerjaanWali = normalizeText(
+            getColumnValue(raw, ["pekerjaan wali"]),
+          );
+          const alamatWali = normalizeText(
+            getColumnValue(raw, ["alamat wali"]),
+          );
           const kelasRaw = normalizeText(getColumnValue(raw, ["kelas"]));
 
           const matchedClass = classByName.get(normalizeKey(kelasRaw));
@@ -498,9 +709,20 @@ export default function SiswaPage() {
                     tempatLahir,
                     tanggalLahir,
                     agama,
+                    pendidikanSebelumnya,
                     alamat,
                     namaAyah,
                     namaIbu,
+                    pekerjaanAyah,
+                    pekerjaanIbu,
+                    alamatOrtuJalan,
+                    alamatOrtuDesa,
+                    alamatOrtuKecamatan,
+                    alamatOrtuKabupaten,
+                    alamatOrtuProvinsi,
+                    namaWali,
+                    pekerjaanWali,
+                    alamatWali,
                     classId: matchedClass.id,
                   }
                 : null,
@@ -544,7 +766,7 @@ export default function SiswaPage() {
         const slice = validImportRows.slice(i, i + CHUNK_SIZE);
         for (const item of slice) {
           const ref = doc(collection(db, "students"));
-          batch.set(ref, item.data);
+          batch.set(ref, { ...item.data });
         }
         await batch.commit();
         imported += slice.length;
@@ -692,12 +914,16 @@ export default function SiswaPage() {
                       <th className="px-4 py-3.5">JK</th>
                       <th className="px-4 py-3.5">Kelas</th>
                       <th className="px-4 py-3.5">TTL</th>
+                      <th className="px-4 py-3.5">Identitas Cetak</th>
                       <th className="px-5 py-3.5 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/50">
                     {filteredStudents.map((s) => {
                       const isMale = s.jenisKelamin === "L";
+                      const cls = classById.get(s.classId);
+                      const isKelas1 = cls?.tingkat === 1;
+                      const complete = isIdentityComplete(s);
                       return (
                         <tr key={s.id} className="transition hover:bg-white/65">
                           <td className="px-5 py-3.5">
@@ -742,12 +968,28 @@ export default function SiswaPage() {
                           </td>
                           <td className="px-4 py-3.5">
                             <span className="inline-flex rounded-lg bg-white/85 px-2.5 py-1 text-xs font-bold text-slate-800 ring-1 ring-slate-200/80">
-                              {classMap.get(s.classId) || "-"}
+                              {cls?.namaKelas || "-"}
                             </span>
                           </td>
                           <td className="px-4 py-3.5 text-xs text-slate-600">
                             {s.tempatLahir || "-"}
                             {s.tanggalLahir ? `, ${s.tanggalLahir}` : ""}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            {!isKelas1 ? (
+                              <span className="text-[11px] text-slate-400">
+                                Kelas {cls?.tingkat ?? "-"} (tanpa sampul)
+                              </span>
+                            ) : complete ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/80">
+                                <CheckCircle2 className="h-3 w-3" />
+                                Lengkap
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 ring-1 ring-amber-200/80">
+                                Belum Lengkap
+                              </span>
+                            )}
                           </td>
                           <td className="px-5 py-3.5">
                             <div className="flex items-center justify-end gap-1">
@@ -783,11 +1025,19 @@ export default function SiswaPage() {
           {/* Modal Tambah / Edit Manual */}
           {modalOpen && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-sm">
-              <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
+              <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/95 shadow-2xl backdrop-blur-2xl">
                 <div className="flex shrink-0 items-center justify-between border-b border-slate-200/70 px-6 py-4">
-                  <h3 className="text-base font-bold text-slate-900">
-                    {editingStudent ? "Edit Data Siswa" : "Tambah Siswa Baru"}
-                  </h3>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">
+                      {editingStudent
+                        ? "Edit Identitas Peserta Didik"
+                        : "Tambah Siswa Baru"}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Digunakan untuk cetak Cover & Identitas 2 khusus siswa
+                      Kelas 1.
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setModalOpen(false)}
@@ -799,7 +1049,7 @@ export default function SiswaPage() {
 
                 <form
                   onSubmit={handleSubmit}
-                  className="space-y-4 overflow-y-auto p-6"
+                  className="space-y-6 overflow-y-auto p-6"
                 >
                   {modalError && (
                     <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/90 p-3 text-xs font-medium text-red-700">
@@ -808,186 +1058,428 @@ export default function SiswaPage() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        Nama Lengkap <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={form.namaLengkap}
-                        onChange={(e) =>
-                          setForm((p) => ({
-                            ...p,
-                            namaLengkap: e.target.value,
-                          }))
-                        }
-                        className={inputCls}
-                        required
-                      />
-                    </div>
+                  {/* Bagian 1: Identitas Peserta Didik */}
+                  <div className="space-y-4">
+                    <h4 className="border-b border-slate-200/70 pb-1.5 text-xs font-bold tracking-wider text-blue-900 uppercase">
+                      1. Data Peserta Didik
+                    </h4>
 
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        NIS
-                      </label>
-                      <input
-                        type="text"
-                        value={form.nis}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, nis: e.target.value }))
-                        }
-                        className={`${inputCls} font-mono`}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        NISN
-                      </label>
-                      <input
-                        type="text"
-                        value={form.nisn}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, nisn: e.target.value }))
-                        }
-                        className={`${inputCls} font-mono`}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        Kelas <span className="text-red-500">*</span>
-                      </label>
-                      <select
-                        value={form.classId}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, classId: e.target.value }))
-                        }
-                        className={inputCls}
-                        required
-                      >
-                        {classes.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            Kelas {c.namaKelas} (Fase {c.fase})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div className="sm:col-span-2">
                         <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                          JK
+                          Nama Peserta Didik{" "}
+                          <span className="text-red-500">*</span>
                         </label>
-                        <select
-                          value={form.jenisKelamin}
+                        <input
+                          type="text"
+                          value={form.namaLengkap}
                           onChange={(e) =>
                             setForm((p) => ({
                               ...p,
-                              jenisKelamin: e.target.value as Gender,
+                              namaLengkap: e.target.value,
                             }))
                           }
                           className={inputCls}
-                        >
-                          <option value="L">Laki-laki</option>
-                          <option value="P">Perempuan</option>
-                        </select>
+                          required
+                        />
                       </div>
+
                       <div>
                         <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                          Agama
+                          NIS
+                        </label>
+                        <input
+                          type="text"
+                          value={form.nis}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, nis: e.target.value }))
+                          }
+                          className={`${inputCls} font-mono`}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          NISN
+                        </label>
+                        <input
+                          type="text"
+                          value={form.nisn}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, nisn: e.target.value }))
+                          }
+                          className={`${inputCls} font-mono`}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Kelas <span className="text-red-500">*</span>
                         </label>
                         <select
-                          value={form.agama}
+                          value={form.classId}
                           onChange={(e) =>
-                            setForm((p) => ({ ...p, agama: e.target.value }))
+                            setForm((p) => ({ ...p, classId: e.target.value }))
                           }
                           className={inputCls}
+                          required
                         >
-                          {AGAMA_LIST.map((ag) => (
-                            <option key={ag} value={ag}>
-                              {ag}
+                          {classes.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              Kelas {c.namaKelas} (Fase {c.fase})
                             </option>
                           ))}
                         </select>
                       </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                            Jenis Kelamin
+                          </label>
+                          <select
+                            value={form.jenisKelamin}
+                            onChange={(e) =>
+                              setForm((p) => ({
+                                ...p,
+                                jenisKelamin: e.target.value as Gender,
+                              }))
+                            }
+                            className={inputCls}
+                          >
+                            <option value="L">Laki-laki</option>
+                            <option value="P">Perempuan</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                            Agama
+                          </label>
+                          <select
+                            value={form.agama}
+                            onChange={(e) =>
+                              setForm((p) => ({ ...p, agama: e.target.value }))
+                            }
+                            className={inputCls}
+                          >
+                            {AGAMA_LIST.map((ag) => (
+                              <option key={ag} value={ag}>
+                                {ag}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Tempat Lahir
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Bangkalan"
+                          value={form.tempatLahir}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              tempatLahir: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Tanggal Lahir
+                        </label>
+                        <input
+                          type="date"
+                          value={form.tanggalLahir}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              tanggalLahir: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Pendidikan Sebelumnya
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: TK / RA / Kosongkan jika tidak ada"
+                          value={form.pendidikanSebelumnya}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              pendidikanSebelumnya: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Alamat Peserta Didik
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Dusun Mangkaan"
+                          value={form.alamat}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, alamat: e.target.value }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Bagian 2: Orang Tua */}
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-1.5">
+                      <h4 className="text-xs font-bold tracking-wider text-blue-900 uppercase">
+                        2. Data Orang Tua
+                      </h4>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleCopyAddressToOrtu}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-200"
+                        >
+                          <Copy className="h-3 w-3" />
+                          <span>Salin Alamat Siswa</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleFillDefaultRegion}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100"
+                        >
+                          <MapPin className="h-3 w-3" />
+                          <span>Isi Wilayah Sekolah</span>
+                        </button>
+                      </div>
                     </div>
 
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        Tempat Lahir
-                      </label>
-                      <input
-                        type="text"
-                        value={form.tempatLahir}
-                        onChange={(e) =>
-                          setForm((p) => ({
-                            ...p,
-                            tempatLahir: e.target.value,
-                          }))
-                        }
-                        className={inputCls}
-                      />
-                    </div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Nama Ayah
+                        </label>
+                        <input
+                          type="text"
+                          value={form.namaAyah}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, namaAyah: e.target.value }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
 
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        Tanggal Lahir
-                      </label>
-                      <input
-                        type="date"
-                        value={form.tanggalLahir}
-                        onChange={(e) =>
-                          setForm((p) => ({
-                            ...p,
-                            tanggalLahir: e.target.value,
-                          }))
-                        }
-                        className={inputCls}
-                      />
-                    </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Pekerjaan Ayah
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Wiraswasta / Petani"
+                          value={form.pekerjaanAyah}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              pekerjaanAyah: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
 
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        Nama Ayah
-                      </label>
-                      <input
-                        type="text"
-                        value={form.namaAyah}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, namaAyah: e.target.value }))
-                        }
-                        className={inputCls}
-                      />
-                    </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Nama Ibu
+                        </label>
+                        <input
+                          type="text"
+                          value={form.namaIbu}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, namaIbu: e.target.value }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
 
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        Nama Ibu
-                      </label>
-                      <input
-                        type="text"
-                        value={form.namaIbu}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, namaIbu: e.target.value }))
-                        }
-                        className={inputCls}
-                      />
-                    </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Pekerjaan Ibu
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Rumah Tangga"
+                          value={form.pekerjaanIbu}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              pekerjaanIbu: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
 
-                    <div className="sm:col-span-2">
-                      <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
-                        Alamat
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={form.alamat}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, alamat: e.target.value }))
-                        }
-                        className={inputCls}
-                      />
+                      <div className="sm:col-span-2">
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Alamat Orang Tua — Jalan / Dusun
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Dusun Mangkaan"
+                          value={form.alamatOrtuJalan}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              alamatOrtuJalan: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Kelurahan / Desa
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Bates"
+                          value={form.alamatOrtuDesa}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              alamatOrtuDesa: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Kecamatan
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Blega"
+                          value={form.alamatOrtuKecamatan}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              alamatOrtuKecamatan: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Kabupaten / Kota
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Bangkalan"
+                          value={form.alamatOrtuKabupaten}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              alamatOrtuKabupaten: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Provinsi
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Jawa Timur"
+                          value={form.alamatOrtuProvinsi}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              alamatOrtuProvinsi: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Bagian 3: Wali Peserta Didik */}
+                  <div className="space-y-4">
+                    <h4 className="border-b border-slate-200/70 pb-1.5 text-xs font-bold tracking-wider text-blue-900 uppercase">
+                      3. Wali Peserta Didik (Opsional)
+                    </h4>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Nama Wali
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Kosongkan jika tidak ada (cetak '-')"
+                          value={form.namaWali}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, namaWali: e.target.value }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Pekerjaan Wali
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Kosongkan jika tidak ada"
+                          value={form.pekerjaanWali}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              pekerjaanWali: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="mb-1.5 block text-xs font-bold tracking-wide text-slate-700 uppercase">
+                          Alamat Wali
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Kosongkan jika tidak ada"
+                          value={form.alamatWali}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              alamatWali: e.target.value,
+                            }))
+                          }
+                          className={inputCls}
+                        />
+                      </div>
                     </div>
                   </div>
 

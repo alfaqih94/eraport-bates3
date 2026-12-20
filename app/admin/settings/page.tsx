@@ -14,6 +14,9 @@ import {
   Calendar,
   MapPin,
   UserCheck,
+  Globe,
+  Mail,
+  ImageIcon,
 } from "lucide-react";
 
 const defaultSettings: SchoolSettings = {
@@ -31,6 +34,10 @@ const defaultSettings: SchoolSettings = {
   semester: "Ganjil",
   tempatRapor: "",
   tanggalRapor: "",
+  website: "",
+  email: "",
+  logoUrl: "",
+  tanggalIdentitas: "",
 };
 
 const inputCls =
@@ -50,9 +57,14 @@ export default function SettingsPage() {
       try {
         const snap = await getDoc(doc(db, "settings", "sekolah"));
         if (snap.exists()) {
+          const data = snap.data() as Partial<SchoolSettings>;
           setForm({
             ...defaultSettings,
-            ...(snap.data() as Partial<SchoolSettings>),
+            ...data,
+            website: data.website ?? "",
+            email: data.email ?? "",
+            logoUrl: data.logoUrl ?? "",
+            tanggalIdentitas: data.tanggalIdentitas ?? "",
           });
         }
       } catch (err) {
@@ -80,6 +92,7 @@ export default function SettingsPage() {
       "kabupatenKota",
       "provinsi",
       "kodePos",
+      "email",
       "kepalaSekolah",
       "nipKepsek",
       "tahunAjaran",
@@ -109,10 +122,24 @@ export default function SettingsPage() {
     showToast("loading", "Menyimpan profil sekolah dan periode aktif...");
     try {
       await setDoc(doc(db, "settings", "sekolah"), {
-        ...form,
         namaSekolah: form.namaSekolah.trim(),
         npsn: form.npsn.trim(),
+        alamat: form.alamat.trim(),
+        desaKelurahan: form.desaKelurahan.trim(),
+        kecamatan: form.kecamatan.trim(),
+        kabupatenKota: form.kabupatenKota.trim(),
+        provinsi: form.provinsi.trim(),
+        kodePos: form.kodePos.trim(),
+        kepalaSekolah: form.kepalaSekolah.trim(),
+        nipKepsek: form.nipKepsek.trim(),
         tahunAjaran: form.tahunAjaran.trim(),
+        semester: form.semester,
+        tempatRapor: form.tempatRapor.trim(),
+        tanggalRapor: form.tanggalRapor.trim(),
+        website: (form.website ?? "").trim(),
+        email: (form.email ?? "").trim(),
+        logoUrl: (form.logoUrl ?? "").trim(),
+        tanggalIdentitas: (form.tanggalIdentitas ?? "").trim(),
       });
       showToast(
         "success",
@@ -201,7 +228,7 @@ export default function SettingsPage() {
                   </label>
                   <input
                     type="text"
-                    placeholder="UPTD SDN BATES 3"
+                    placeholder="UPTD SD NEGERI BATES 3"
                     value={form.namaSekolah}
                     onChange={(e) =>
                       handleChange("namaSekolah", e.target.value)
@@ -215,7 +242,7 @@ export default function SettingsPage() {
                   <label className={labelCls}>NPSN</label>
                   <input
                     type="text"
-                    placeholder="8 digit NPSN"
+                    placeholder="20531728"
                     value={form.npsn}
                     onChange={(e) => handleChange("npsn", e.target.value)}
                     className={`${inputCls} font-mono`}
@@ -250,26 +277,49 @@ export default function SettingsPage() {
                     className={`${inputCls} font-mono`}
                   />
                 </div>
+
+                <div className="md:col-span-2">
+                  <label className={labelCls}>
+                    <span className="inline-flex items-center gap-1">
+                      <ImageIcon className="h-3.5 w-3.5 text-slate-400" />
+                      URL / Path Logo Cover (Opsional)
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="/logo-tut-wuri.png"
+                    value={form.logoUrl ?? ""}
+                    onChange={(e) => handleChange("logoUrl", e.target.value)}
+                    className={inputCls}
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Biarkan kosong untuk memakai gambar bawaan{" "}
+                    <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] text-slate-700">
+                      public/logo-tut-wuri.png
+                    </code>{" "}
+                    di Cover rapor Kelas 1.
+                  </p>
+                </div>
               </div>
             </section>
 
-            {/* Alamat Sekolah */}
+            {/* Alamat & Kontak Sekolah */}
             <section className="glass-card rounded-[24px] p-5 sm:p-6">
               <div className="mb-5 flex items-center gap-2.5 border-b border-slate-200/60 pb-3.5">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white shadow-sm">
                   <MapPin className="h-4 w-4" />
                 </div>
                 <h3 className="text-sm font-bold tracking-tight text-slate-900">
-                  Alamat Sekolah
+                  Alamat & Kontak Sekolah (Identitas 1)
                 </h3>
               </div>
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="md:col-span-2">
-                  <label className={labelCls}>Alamat Jalan</label>
+                  <label className={labelCls}>Alamat Sekolah</label>
                   <input
                     type="text"
-                    placeholder="Jl. Raya ..."
+                    placeholder="Jl. Masjid Al- Ikhlas Gudur Bates"
                     value={form.alamat}
                     onChange={(e) => handleChange("alamat", e.target.value)}
                     className={inputCls}
@@ -280,6 +330,7 @@ export default function SettingsPage() {
                   <label className={labelCls}>Desa / Kelurahan</label>
                   <input
                     type="text"
+                    placeholder="Bates"
                     value={form.desaKelurahan}
                     onChange={(e) =>
                       handleChange("desaKelurahan", e.target.value)
@@ -292,6 +343,7 @@ export default function SettingsPage() {
                   <label className={labelCls}>Kecamatan</label>
                   <input
                     type="text"
+                    placeholder="Blega"
                     value={form.kecamatan}
                     onChange={(e) => handleChange("kecamatan", e.target.value)}
                     className={inputCls}
@@ -302,6 +354,7 @@ export default function SettingsPage() {
                   <label className={labelCls}>Kabupaten / Kota</label>
                   <input
                     type="text"
+                    placeholder="Bangkalan"
                     value={form.kabupatenKota}
                     onChange={(e) =>
                       handleChange("kabupatenKota", e.target.value)
@@ -315,19 +368,51 @@ export default function SettingsPage() {
                   <div className="grid grid-cols-3 gap-2">
                     <input
                       type="text"
-                      placeholder="Provinsi"
+                      placeholder="Jawa Timur"
                       value={form.provinsi}
                       onChange={(e) => handleChange("provinsi", e.target.value)}
                       className={`${inputCls} col-span-2`}
                     />
                     <input
                       type="text"
-                      placeholder="Pos"
+                      placeholder="69174"
                       value={form.kodePos}
                       onChange={(e) => handleChange("kodePos", e.target.value)}
                       className={`${inputCls} font-mono`}
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className={labelCls}>
+                    <span className="inline-flex items-center gap-1">
+                      <Globe className="h-3.5 w-3.5 text-slate-400" />
+                      Website (Opsional)
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Kosongkan jika belum ada"
+                    value={form.website ?? ""}
+                    onChange={(e) => handleChange("website", e.target.value)}
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelCls}>
+                    <span className="inline-flex items-center gap-1">
+                      <Mail className="h-3.5 w-3.5 text-slate-400" />
+                      E-mail Sekolah
+                    </span>
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="sdnbates.3@gmail.com"
+                    value={form.email ?? ""}
+                    onChange={(e) => handleChange("email", e.target.value)}
+                    className={inputCls}
+                  />
                 </div>
               </div>
             </section>
@@ -378,7 +463,7 @@ export default function SettingsPage() {
                   <label className={labelCls}>Tempat Penetapan</label>
                   <input
                     type="text"
-                    placeholder="Sumenep"
+                    placeholder="Bangkalan"
                     value={form.tempatRapor}
                     onChange={(e) =>
                       handleChange("tempatRapor", e.target.value)
@@ -397,6 +482,24 @@ export default function SettingsPage() {
                     }
                     className={inputCls}
                   />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className={labelCls}>
+                    Tanggal Lembar Identitas 2 — Khusus Kelas 1 (Opsional)
+                  </label>
+                  <input
+                    type="date"
+                    value={form.tanggalIdentitas ?? ""}
+                    onChange={(e) =>
+                      handleChange("tanggalIdentitas", e.target.value)
+                    }
+                    className={inputCls}
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Jika dikosongkan, tanda tangan Kepala Sekolah di lembar
+                    Identitas Peserta Didik otomatis mengikuti Tanggal Rapor.
+                  </p>
                 </div>
               </div>
             </section>

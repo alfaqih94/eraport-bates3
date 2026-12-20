@@ -136,6 +136,28 @@
     border-color: #e2e8f0 !important;
   }
 
+  /* Cover, Identitas 1, dan Identitas 2 (khusus Kelas 1) */
+  .rapor-front-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    padding: 4mm 6mm !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 264mm !important;
+    box-sizing: border-box !important;
+    background-color: #ffffff !important;
+    display: flex !important;
+    flex-direction: column !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .rapor-front-sheet[data-paper="F4"] {
+    min-height: 296mm !important;
+  }
+
   .rapor-sheet {
     box-shadow: none !important;
     border: none !important;

@@ -45,6 +45,20 @@ interface CetakRaporPanelProps {
 type PrintMode = "single" | "class" | "all_classes";
 type PaperSize = "A4" | "F4";
 
+function isIdentityComplete(s: StudentData): boolean {
+  return Boolean(
+    s.namaAyah?.trim() &&
+    s.namaIbu?.trim() &&
+    s.pekerjaanAyah?.trim() &&
+    s.pekerjaanIbu?.trim() &&
+    (s.alamatOrtuJalan?.trim() || s.alamat?.trim()) &&
+    s.alamatOrtuDesa?.trim() &&
+    s.alamatOrtuKecamatan?.trim() &&
+    s.alamatOrtuKabupaten?.trim() &&
+    s.alamatOrtuProvinsi?.trim(),
+  );
+}
+
 export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
   const { profile } = useAuth();
   const searchParams = useSearchParams();
@@ -156,6 +170,16 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
     () => visibleClasses.find((c) => c.id === selectedClassId) || null,
     [visibleClasses, selectedClassId],
   );
+
+  // Cover, Identitas 1 & Identitas 2 hanya aktif bila pilihan memuat Kelas 1
+  const hasKelasSatuInSelection = useMemo(() => {
+    if (effectivePrintMode === "all_classes") {
+      return visibleClasses.some((c) => c.tingkat === 1);
+    }
+    return selectedClass?.tingkat === 1;
+  }, [effectivePrintMode, visibleClasses, selectedClass]);
+
+  const effectiveShowIdentitas = hasKelasSatuInSelection && showIdentitas;
 
   const loadPreviewData = useCallback(async () => {
     if (
@@ -348,6 +372,15 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
     }).length;
   }, [studentsToPrint, classMap, subjects, gradesByStudentSubject]);
 
+  const incompleteIdentityCount = useMemo(() => {
+    if (!effectiveShowIdentitas) return 0;
+    return studentsToPrint.filter((s) => {
+      const cls = classMap.get(s.classId);
+      if (!cls || cls.tingkat !== 1) return false;
+      return !isIdentityComplete(s);
+    }).length;
+  }, [effectiveShowIdentitas, studentsToPrint, classMap]);
+
   const pageCss =
     paperSize === "F4"
       ? "@page { size: 215mm 330mm; margin: 12mm 14mm; }"
@@ -374,13 +407,13 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
       <style>{pageCss}</style>
 
       {/* Toolbar Kontrol (disembunyikan saat mencetak) */}
-      <div className="print:hidden space-y-4 mb-6">
+      <div className="mb-6 space-y-4 print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href={mode === "admin" ? "/admin" : "/guru/wali-kelas"}
             className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-blue-700"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="h-4 w-4" />
             <span>
               {mode === "admin"
                 ? "Kembali ke Dashboard Admin"
@@ -389,42 +422,42 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
           </Link>
 
           {settings?.tahunAjaran && (
-            <span className="text-xs font-medium bg-slate-100 text-slate-700 px-3 py-1 rounded-full">
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
               TA {settings.tahunAjaran} • Semester {settings.semester}
             </span>
           )}
         </div>
 
         {errorMsg && (
-          <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3.5 text-sm flex items-start gap-2.5">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {initLoading ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-10 flex items-center justify-center gap-2 text-slate-500 text-sm">
-            <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+          <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-10 text-sm text-slate-500">
+            <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
             <span>Menyiapkan halaman cetak rapor...</span>
           </div>
         ) : !settings?.tahunAjaran || allClasses.length === 0 ? (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-amber-800 text-sm">
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
             Lengkapi <strong>Profil Sekolah & TA</strong> dan{" "}
             <strong>Data Kelas</strong> di Panel Admin terlebih dahulu sebelum
             mencetak rapor.
           </div>
         ) : (
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-12">
               {/* Mode Cetak */}
               <div className="md:col-span-3">
-                <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1.5">
+                <label className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-600 uppercase">
                   Mode Cetak
                 </label>
                 <select
                   value={effectivePrintMode}
                   onChange={(e) => setPrintMode(e.target.value as PrintMode)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900"
                 >
                   <option value="single">1 Siswa</option>
                   <option value="class">1 Kelas Penuh</option>
@@ -438,14 +471,14 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
 
               {/* Pilih Kelas */}
               <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1.5">
+                <label className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-600 uppercase">
                   Pilih Kelas
                 </label>
                 <select
                   value={selectedClassId}
                   disabled={effectivePrintMode === "all_classes"}
                   onChange={(e) => setSelectedClassId(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   {effectivePrintMode === "all_classes" ? (
                     <option value="">
@@ -463,7 +496,7 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
 
               {/* Pilih Siswa */}
               <div className="md:col-span-3">
-                <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1.5">
+                <label className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-600 uppercase">
                   Pilih Siswa
                 </label>
                 <select
@@ -472,7 +505,7 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
                     effectivePrintMode !== "single" || students.length === 0
                   }
                   onChange={(e) => setSelectedStudentId(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   {effectivePrintMode !== "single" ? (
                     <option value="">Semua ({students.length} siswa)</option>
@@ -490,13 +523,13 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
 
               {/* Ukuran Kertas */}
               <div className="md:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1.5">
+                <label className="mb-1.5 block text-xs font-semibold tracking-wide text-slate-600 uppercase">
                   Ukuran Kertas
                 </label>
                 <select
                   value={paperSize}
                   onChange={(e) => setPaperSize(e.target.value as PaperSize)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900"
                 >
                   <option value="A4">A4 (210 x 297 mm)</option>
                   <option value="F4">F4 (215 x 330 mm)</option>
@@ -509,38 +542,51 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
                   type="button"
                   onClick={() => window.print()}
                   disabled={loadingData || studentsToPrint.length === 0}
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-semibold px-4 py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-sm"
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:bg-slate-300"
                 >
-                  <Printer className="w-4 h-4" />
+                  <Printer className="h-4 w-4" />
                   <span>Cetak ({studentsToPrint.length})</span>
                 </button>
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-700">
+            <div className="flex flex-col justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-700 sm:flex-row sm:items-center">
               <div className="flex flex-wrap items-center gap-5">
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <label className="inline-flex cursor-pointer items-center gap-2 select-none">
                   <input
                     type="checkbox"
                     checked={showKop}
                     onChange={(e) => setShowKop(e.target.checked)}
-                    className="w-4 h-4 rounded accent-blue-700"
+                    className="h-4 w-4 rounded accent-blue-700"
                   />
                   <span>Tampilkan Kop Sekolah</span>
                 </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <label
+                  className={`inline-flex items-center gap-2 select-none ${
+                    hasKelasSatuInSelection
+                      ? "cursor-pointer text-slate-700"
+                      : "cursor-not-allowed text-slate-400"
+                  }`}
+                >
                   <input
                     type="checkbox"
-                    checked={showIdentitas}
+                    checked={effectiveShowIdentitas}
+                    disabled={!hasKelasSatuInSelection}
                     onChange={(e) => setShowIdentitas(e.target.checked)}
-                    className="w-4 h-4 rounded accent-blue-700"
+                    className="h-4 w-4 rounded accent-blue-700 disabled:cursor-not-allowed"
                   />
-                  <span>Sertakan Lembar Identitas (Foto 3 x 4)</span>
+                  <span>
+                    {!hasKelasSatuInSelection
+                      ? "Sertakan Cover & Identitas 1–2 (hanya untuk Kelas 1)"
+                      : effectivePrintMode === "all_classes"
+                        ? "Sertakan Cover & Identitas 1–2 (khusus siswa Kelas 1)"
+                        : "Sertakan Cover, Identitas 1 & 2 (Foto 3 × 4)"}
+                  </span>
                 </label>
               </div>
 
-              <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                <Info className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                <Info className="h-3.5 w-3.5 shrink-0 text-blue-600" />
                 <span>
                   Di dialog cetak browser, matikan{" "}
                   <strong>Headers and footers</strong> dan pilih tujuan{" "}
@@ -552,8 +598,8 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
             {mode === "admin" &&
               effectivePrintMode === "all_classes" &&
               studentsToPrint.length > 100 && (
-                <div className="bg-blue-50 border border-blue-200 rounded-xl px-3.5 py-2.5 text-xs text-blue-800 flex items-center gap-2">
-                  <Info className="w-4 h-4 shrink-0 text-blue-600" />
+                <div className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-800">
+                  <Info className="h-4 w-4 shrink-0 text-blue-600" />
                   <span>
                     Total <strong>{studentsToPrint.length} siswa</strong> akan
                     disiapkan sekaligus. Jika browser terasa lambat saat
@@ -564,12 +610,33 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
               )}
 
             {!loadingData && incompleteCount > 0 && (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs text-amber-800 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+              <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+                <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
                 <span>
                   Catatan: <strong>{incompleteCount} siswa</strong> belum
                   memiliki nilai lengkap di semua mata pelajaran. Rapor tetap
                   bisa dipratinjau atau dicetak.
+                </span>
+              </div>
+            )}
+
+            {!loadingData && incompleteIdentityCount > 0 && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+                <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+                <span>
+                  Catatan Identitas:{" "}
+                  <strong>{incompleteIdentityCount} siswa Kelas 1</strong> belum
+                  memiliki data pekerjaan/alamat orang tua yang lengkap.{" "}
+                  {mode === "admin" ? (
+                    <Link
+                      href="/admin/siswa"
+                      className="font-semibold underline underline-offset-2 hover:text-amber-950"
+                    >
+                      Lengkapi di Data Siswa
+                    </Link>
+                  ) : (
+                    "Minta Administrator melengkapinya di menu Data Siswa."
+                  )}
                 </span>
               </div>
             )}
@@ -585,13 +652,13 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
           : Boolean(selectedClass)) && (
           <div className="print:p-0">
             {loadingData ? (
-              <div className="bg-white rounded-2xl border border-slate-200 p-16 flex items-center justify-center gap-2 text-slate-500 text-sm print:hidden">
-                <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+              <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-16 text-sm text-slate-500 print:hidden">
+                <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
                 <span>Menyusun pratinjau rapor...</span>
               </div>
             ) : studentsToPrint.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-sm text-slate-500 print:hidden flex flex-col items-center gap-2">
-                <FileText className="w-9 h-9 text-slate-300" />
+              <div className="flex flex-col items-center gap-2 rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500 print:hidden">
+                <FileText className="h-9 w-9 text-slate-300" />
                 <p>
                   Belum ada siswa untuk dicetak pada pilihan{" "}
                   <strong>
@@ -628,7 +695,7 @@ export default function CetakRaporPanel({ mode }: CetakRaporPanelProps) {
                       report={reportsByStudent[student.id] || null}
                       waliKelas={waliKelasInfo}
                       showKop={showKop}
-                      showIdentitas={showIdentitas}
+                      showIdentitas={effectiveShowIdentitas}
                       paperSize={paperSize}
                       isLastStudent={idx === studentsToPrint.length - 1}
                     />

@@ -38,6 +38,11 @@ export interface SchoolSettings {
   semester: Semester;
   tempatRapor: string;
   tanggalRapor: string;
+  // Tambahan untuk Cover, Identitas 1 (Sekolah), dan Identitas 2 (Peserta Didik)
+  website?: string;
+  email?: string;
+  logoUrl?: string;
+  tanggalIdentitas?: string;
 }
 
 export type FaseSD = "A" | "B" | "C";
@@ -76,6 +81,18 @@ export interface StudentData {
   namaAyah: string;
   namaIbu: string;
   classId: string;
+  // Tambahan sesuai lembar Identitas Peserta Didik (opsional untuk kompatibilitas data lama)
+  pendidikanSebelumnya?: string;
+  pekerjaanAyah?: string;
+  pekerjaanIbu?: string;
+  alamatOrtuJalan?: string;
+  alamatOrtuDesa?: string;
+  alamatOrtuKecamatan?: string;
+  alamatOrtuKabupaten?: string;
+  alamatOrtuProvinsi?: string;
+  namaWali?: string;
+  pekerjaanWali?: string;
+  alamatWali?: string;
 }
 
 export interface LearningObjective {
