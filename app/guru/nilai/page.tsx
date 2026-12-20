@@ -17,6 +17,7 @@ import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
 import FloatingToast, { useToast } from "@/components/FloatingToast";
+import ConfirmModal, { useConfirm } from "@/components/ConfirmModal";
 import {
   cleanTPText,
   generateDescriptions,
@@ -149,6 +150,7 @@ function computeScoreWithSTS(
 export default function InputNilaiPage() {
   const { profile } = useAuth();
   const { toast, showToast, clearToast } = useToast();
+  const { confirmState, confirm, closeConfirm } = useConfirm();
   const showToastRef = useRef(showToast);
   useEffect(() => {
     showToastRef.current = showToast;
@@ -167,7 +169,6 @@ export default function InputNilaiPage() {
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
   const [existingDocIds, setExistingDocIds] = useState<Set<string>>(new Set());
 
-  // 2 input persentase manual: STS dan SAS; TP otomatis mengikuti sisa persentase
   const [bobotSTS, setBobotSTS] = useState(20);
   const [bobotSAS, setBobotSAS] = useState(20);
   const bobotTP = Math.max(0, 100 - bobotSTS - bobotSAS);
@@ -176,7 +177,6 @@ export default function InputNilaiPage() {
   const [saving, setSaving] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
 
-  // Modal Pratinjau / Edit Deskripsi Manual
   const [editingStudent, setEditingStudent] = useState<StudentData | null>(
     null,
   );
@@ -359,7 +359,6 @@ export default function InputNilaiPage() {
             typeof data.bobotSAS === "number" &&
             data.bobotTP + data.bobotSAS === 100
           ) {
-            // Kompatibel dengan data nilai lama sebelum kolom STS ditambahkan
             loadedBobotSTS = 0;
             loadedBobotSAS = data.bobotSAS;
           }
@@ -430,26 +429,34 @@ export default function InputNilaiPage() {
     }
   }, [initLoading, loadGradeTable]);
 
-  const handleSelectClass = (nextClassId: string) => {
-    if (
-      isDirty &&
-      !window.confirm(
-        "Ada perubahan nilai yang belum disimpan. Yakin ingin pindah kelas tanpa menyimpan?",
-      )
-    ) {
-      return;
+  const handleSelectClass = async (nextClassId: string) => {
+    if (nextClassId === selectedClassId) return;
+    if (isDirty) {
+      const ok = await confirm({
+        title: "Perubahan Nilai Belum Disimpan",
+        message:
+          "Ada perubahan nilai yang belum disimpan. Jika Anda pindah kelas sekarang, perubahan tersebut akan hilang.",
+        confirmLabel: "Tetap Pindah",
+        cancelLabel: "Batal",
+        variant: "warning",
+      });
+      if (!ok) return;
     }
     setSelectedClassId(nextClassId);
   };
 
-  const handleSelectSubject = (nextSubjectId: string) => {
-    if (
-      isDirty &&
-      !window.confirm(
-        "Ada perubahan nilai yang belum disimpan. Yakin ingin pindah mata pelajaran tanpa menyimpan?",
-      )
-    ) {
-      return;
+  const handleSelectSubject = async (nextSubjectId: string) => {
+    if (nextSubjectId === selectedSubjectId) return;
+    if (isDirty) {
+      const ok = await confirm({
+        title: "Perubahan Nilai Belum Disimpan",
+        message:
+          "Ada perubahan nilai yang belum disimpan. Jika Anda pindah mata pelajaran sekarang, perubahan tersebut akan hilang.",
+        confirmLabel: "Tetap Pindah",
+        cancelLabel: "Batal",
+        variant: "warning",
+      });
+      if (!ok) return;
     }
     setSelectedSubjectId(nextSubjectId);
   };
@@ -486,14 +493,12 @@ export default function InputNilaiPage() {
     setDrafts((prev) => {
       const current = prev[studentId] || emptyDraft();
       const prevVal = current.tpStatus[tpId];
-      // Klik ulang tombol aktif untuk mengosongkan pilihan
       const finalVal: boolean | null = prevVal === nextVal ? null : nextVal;
       return {
         ...prev,
         [studentId]: {
           ...current,
           tpStatus: { ...current.tpStatus, [tpId]: finalVal },
-          // Mengubah status TP otomatis beralih dari mode manual ke otomatis
           deskripsiManual: false,
         },
       };
@@ -545,7 +550,6 @@ export default function InputNilaiPage() {
     setIsDirty(true);
   };
 
-  // Input manual STS dan SAS, menjaga total tidak melebihi 100% (TP otomatis sisanya)
   const handleSTSWeightChange = (raw: number) => {
     const val = Math.max(0, Math.min(100, Math.round(raw || 0)));
     setBobotSTS(val);
@@ -602,7 +606,6 @@ export default function InputNilaiPage() {
         (tp) => typeof draft.tpStatus[tp.id] === "boolean",
       );
 
-      // Utamakan pilihan tombol Tercapai/Belum; bila belum dipilih sama sekali, fallback ke skor TP
       const autoDesc = hasChosenTPStatus
         ? generateDescriptionsFromStatus(draft.tpStatus, tps)
         : generateDescriptions(nilaiTP, tps);
@@ -881,7 +884,6 @@ export default function InputNilaiPage() {
     [editingStudent, computedRows],
   );
 
-  // Sinkronkan preview di modal saat toggle cepat status TP diklik
   useEffect(() => {
     if (activeModalRow && !activeModalRow.draft.deskripsiManual) {
       setModalTertinggi(activeModalRow.autoDesc.deskripsiTertinggi);
@@ -967,7 +969,7 @@ export default function InputNilaiPage() {
                     </label>
                     <select
                       value={selectedClassId}
-                      onChange={(e) => handleSelectClass(e.target.value)}
+                      onChange={(e) => void handleSelectClass(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                     >
                       {allowedClasses.map((c) => (
@@ -987,7 +989,7 @@ export default function InputNilaiPage() {
                     </label>
                     <select
                       value={selectedSubjectId}
-                      onChange={(e) => handleSelectSubject(e.target.value)}
+                      onChange={(e) => void handleSelectSubject(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       disabled={availableSubjects.length === 0}
                     >
@@ -1037,7 +1039,7 @@ export default function InputNilaiPage() {
                   </div>
                 </div>
 
-                {/* Bobot Nilai Akhir: 2 Input Manual (STS & SAS), TP Otomatis Sisa */}
+                {/* Bobot Nilai Akhir */}
                 <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
@@ -1326,7 +1328,6 @@ export default function InputNilaiPage() {
                               )}
                             </td>
 
-                            {/* Tombol Ringkas Ketercapaian TP: Tercapai (✓) / Belum (✕) */}
                             <td className="px-3 py-2 align-middle">
                               <div className="flex items-center justify-between gap-2">
                                 {tps.length === 0 ? (
@@ -1621,6 +1622,7 @@ export default function InputNilaiPage() {
         </DashboardLayout>
 
         <FloatingToast toast={toast} onClose={clearToast} />
+        <ConfirmModal state={confirmState} onClose={closeConfirm} />
       </>
     </ProtectedRoute>
   );

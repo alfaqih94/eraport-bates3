@@ -24,6 +24,7 @@ import { useAuth } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
 import FloatingToast, { useToast } from "@/components/FloatingToast";
+import ConfirmModal, { useConfirm } from "@/components/ConfirmModal";
 import { exportLegerExcel } from "@/lib/exportLeger";
 import {
   CATATAN_WALI_TEMPLATES,
@@ -83,6 +84,7 @@ const PREDIKAT_OPTIONS: ExtracurricularPredikat[] = [
 export default function WaliKelasPage() {
   const { profile } = useAuth();
   const { toast, showToast, clearToast } = useToast();
+  const { confirmState, confirm, closeConfirm } = useConfirm();
   const showToastRef = useRef(showToast);
   useEffect(() => {
     showToastRef.current = showToast;
@@ -112,7 +114,6 @@ export default function WaliKelasPage() {
   const [savingAttendance, setSavingAttendance] = useState(false);
   const [exportingLeger, setExportingLeger] = useState(false);
 
-  // Modal Detail Rapor per Siswa
   const [editingStudent, setEditingStudent] = useState<StudentData | null>(
     null,
   );
@@ -287,14 +288,17 @@ export default function WaliKelasPage() {
     }
   }, [initLoading, loadClassData]);
 
-  const handleSelectClass = (nextId: string) => {
-    if (
-      dirtyStudentIds.size > 0 &&
-      !window.confirm(
-        "Ada perubahan absensi yang belum disimpan. Yakin ingin pindah kelas tanpa menyimpan?",
-      )
-    ) {
-      return;
+  const handleSelectClass = async (nextId: string) => {
+    if (nextId === selectedClassId) return;
+    if (dirtyStudentIds.size > 0) {
+      const ok = await confirm({
+        title: "Absensi Belum Disimpan",
+        message: `Ada ${dirtyStudentIds.size} perubahan absensi yang belum disimpan. Jika Anda pindah kelas sekarang, perubahan tersebut akan hilang.`,
+        confirmLabel: "Tetap Pindah",
+        cancelLabel: "Batal",
+        variant: "warning",
+      });
+      if (!ok) return;
     }
     setSelectedClassId(nextId);
   };
@@ -591,7 +595,6 @@ export default function WaliKelasPage() {
     }
   };
 
-  // Unduh Leger Nilai Berformat Resmi (warna, rumus, grafik daya serap, tanda tangan)
   const handleExportLegerExcel = async () => {
     if (!selectedClass || !settings || students.length === 0) return;
     setExportingLeger(true);
@@ -679,7 +682,7 @@ export default function WaliKelasPage() {
                     </label>
                     <select
                       value={selectedClassId}
-                      onChange={(e) => handleSelectClass(e.target.value)}
+                      onChange={(e) => void handleSelectClass(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                     >
                       {waliClasses.map((c) => (
@@ -1344,6 +1347,7 @@ export default function WaliKelasPage() {
         </DashboardLayout>
 
         <FloatingToast toast={toast} onClose={clearToast} />
+        <ConfirmModal state={confirmState} onClose={closeConfirm} />
       </>
     </ProtectedRoute>
   );

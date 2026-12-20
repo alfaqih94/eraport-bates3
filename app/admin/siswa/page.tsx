@@ -23,6 +23,7 @@ import { db } from "@/lib/firebase";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
 import FloatingToast, { useToast } from "@/components/FloatingToast";
+import ConfirmModal, { useConfirm } from "@/components/ConfirmModal";
 import { ClassData, Gender, StudentData } from "@/types";
 import {
   Plus,
@@ -115,6 +116,7 @@ function getColumnValue(
 
 export default function SiswaPage() {
   const { toast, showToast, clearToast } = useToast();
+  const { confirmState, confirm, closeConfirm } = useConfirm();
   const showToastRef = useRef(showToast);
   useEffect(() => {
     showToastRef.current = showToast;
@@ -297,7 +299,21 @@ export default function SiswaPage() {
   };
 
   const handleDelete = async (s: StudentData) => {
-    if (!window.confirm(`Hapus siswa "${s.namaLengkap}"?`)) return;
+    const namaKelas = classMap.get(s.classId);
+    const ok = await confirm({
+      title: "Hapus Data Siswa",
+      message:
+        "Siswa ini akan dihapus permanen dari daftar kelas. Tindakan ini tidak dapat dibatalkan.",
+      itemLabel: "Siswa yang akan dihapus",
+      itemName: namaKelas
+        ? `${s.namaLengkap} • Kelas ${namaKelas}`
+        : s.namaLengkap,
+      note: "Pastikan data nilai terkait tidak lagi dibutuhkan sebelum melanjutkan.",
+      confirmLabel: "Ya, Hapus",
+      cancelLabel: "Batal",
+      variant: "danger",
+    });
+    if (!ok) return;
 
     showToast("loading", `Menghapus siswa ${s.namaLengkap}...`);
     try {
@@ -746,7 +762,7 @@ export default function SiswaPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleDelete(s)}
+                                onClick={() => void handleDelete(s)}
                                 className="cursor-pointer rounded-xl p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
                                 title="Hapus Siswa"
                                 aria-label={`Hapus ${s.namaLengkap}`}
@@ -1101,6 +1117,7 @@ export default function SiswaPage() {
         </DashboardLayout>
 
         <FloatingToast toast={toast} onClose={clearToast} />
+        <ConfirmModal state={confirmState} onClose={closeConfirm} />
       </>
     </ProtectedRoute>
   );
