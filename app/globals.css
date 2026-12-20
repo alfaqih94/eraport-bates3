@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
+  --background: #f1f5f9;
   --foreground: #0f172a;
   color-scheme: light;
 }
@@ -16,7 +16,7 @@
 @layer base {
   html,
   body {
-    background-color: #f8fafc;
+    background-color: #f1f5f9;
     color: #0f172a;
   }
 
@@ -60,6 +60,55 @@
   }
 }
 
+@layer components {
+  .glass-panel {
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border-color: rgba(255, 255, 255, 0.85);
+  }
+
+  .glass-card {
+    background: rgba(255, 255, 255, 0.58);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.86);
+    box-shadow:
+      0 20px 50px -20px rgba(15, 23, 42, 0.14),
+      0 6px 18px -10px rgba(30, 58, 138, 0.08),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.94);
+  }
+
+  .glass-subcard {
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.88);
+    box-shadow:
+      0 10px 26px -14px rgba(15, 23, 42, 0.12),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
+  }
+
+  .glass-hero {
+    background: linear-gradient(
+      135deg,
+      rgba(15, 23, 42, 0.95) 0%,
+      rgba(30, 58, 138, 0.94) 55%,
+      rgba(29, 78, 216, 0.9) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow:
+      0 24px 60px -20px rgba(15, 23, 42, 0.42),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.24);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transition-progress {
+    transition: none !important;
+  }
+}
+
 /* Aturan cetak rapor PDF */
 @media print {
   html,
@@ -70,6 +119,21 @@
     padding: 0 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  .ambient-bg {
+    display: none !important;
+  }
+
+  .glass-panel,
+  .glass-card,
+  .glass-subcard,
+  .glass-hero {
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+    border-color: #e2e8f0 !important;
   }
 
   .rapor-sheet {
