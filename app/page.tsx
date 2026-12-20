@@ -28,7 +28,7 @@ export default function HomePage() {
       </div>
       <div className="flex items-center gap-2 text-slate-500 text-sm">
         <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-        <span>Memuat e-Raport SD...</span>
+        <span>Memuat sistem e-Raport</span>
       </div>
     </main>
   );

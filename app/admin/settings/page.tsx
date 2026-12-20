@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useState, useMemo, FormEvent } from "react";
+import {
+  useEffect,
+  useState,
+  useMemo,
+  useRef,
+  FormEvent,
+  ChangeEvent,
+} from "react";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -17,7 +24,270 @@ import {
   Globe,
   Mail,
   ImageIcon,
+  AlertTriangle,
 } from "lucide-react";
+
+function getSuggestedAcademicYear(now: Date): string {
+  const year = now.getFullYear();
+  const startYear = now.getMonth() >= 6 ? year : year - 1;
+  return `${startYear}/${startYear + 1}`;
+}
+
+function isValidAcademicYear(val: string): boolean {
+  const m = val.trim().match(/^(\d{4})\/(\d{4})$/);
+  if (!m) return false;
+  const start = Number(m[1]);
+  const end = Number(m[2]);
+  return start >= 2000 && start <= 2100 && end === start + 1;
+}
+
+function normalizeAcademicYearFallback(raw: string, fallback: string): string {
+  const m = raw.trim().match(/^(\d{4})\/?/);
+  if (m) {
+    const start = Number(m[1]);
+    if (start >= 2000 && start <= 2100) {
+      return `${start}/${start + 1}`;
+    }
+  }
+  return fallback;
+}
+
+function generateAcademicYearOptions(
+  baseAcademicYear: string,
+  includeValue?: string,
+): string[] {
+  const years = new Set<number>();
+  if (isValidAcademicYear(baseAcademicYear)) {
+    const currentStart = Number(baseAcademicYear.slice(0, 4));
+    for (let y = currentStart - 3; y <= currentStart + 5; y++) {
+      years.add(y);
+    }
+  }
+  if (includeValue && isValidAcademicYear(includeValue)) {
+    years.add(Number(includeValue.slice(0, 4)));
+  }
+  return Array.from(years)
+    .sort((a, b) => a - b)
+    .map((y) => `${y}/${y + 1}`);
+}
+
+function isValidCalendarDate(
+  day: number,
+  month: number,
+  year: number,
+): boolean {
+  if (
+    !Number.isInteger(day) ||
+    !Number.isInteger(month) ||
+    !Number.isInteger(year) ||
+    year < 1900 ||
+    year > 2100 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return false;
+  }
+  const d = new Date(year, month - 1, day);
+  return (
+    d.getFullYear() === year &&
+    d.getMonth() === month - 1 &&
+    d.getDate() === day
+  );
+}
+
+function isIsoDate(val: string): boolean {
+  const m = val.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return false;
+  return isValidCalendarDate(Number(m[3]), Number(m[2]), Number(m[1]));
+}
+
+function parseDateToIso(val: string): string | null {
+  const s = val.trim();
+  if (!s) return null;
+
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    return isValidCalendarDate(day, month, year) ? s : null;
+  }
+
+  const compactMatch = s.match(/^(\d{2})(\d{2})(\d{4})$/);
+  if (compactMatch) {
+    const day = Number(compactMatch[1]);
+    const month = Number(compactMatch[2]);
+    const year = Number(compactMatch[3]);
+    if (!isValidCalendarDate(day, month, year)) return null;
+    return `${compactMatch[3]}-${compactMatch[2]}-${compactMatch[1]}`;
+  }
+
+  const dmyMatch = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    const year = Number(dmyMatch[3]);
+    if (!isValidCalendarDate(day, month, year)) return null;
+    return `${dmyMatch[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  return null;
+}
+
+function formatIsoToDMY(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return iso;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+function formatLongIndonesianDate(iso: string): string {
+  if (!isIsoDate(iso)) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+interface DateInputDMYProps {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  className?: string;
+}
+
+function DateInputDMY({
+  value,
+  onChange,
+  placeholder = "DD/MM/YYYY",
+  className = "",
+}: DateInputDMYProps) {
+  const [text, setText] = useState(() =>
+    isIsoDate(value) ? formatIsoToDMY(value) : value,
+  );
+  const [blurred, setBlurred] = useState(false);
+  const pickerRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!value) {
+      setText("");
+      setBlurred(false);
+    } else if (isIsoDate(value)) {
+      const formatted = formatIsoToDMY(value);
+      setText((prev) => (parseDateToIso(prev) === value ? prev : formatted));
+    } else {
+      setText(value);
+    }
+  }, [value]);
+
+  const parsedIso = parseDateToIso(text);
+  const isInvalid = Boolean(text.trim() && !parsedIso);
+  const showError =
+    isInvalid && (blurred || text.replace(/\D/g, "").length >= 8);
+
+  const handleTextChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    const isDeleting = raw.length < text.length;
+    let next = raw;
+
+    if (!isDeleting) {
+      const digits = raw.replace(/\D/g, "").slice(0, 8);
+      if (digits.length >= 5) {
+        next = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+      } else if (digits.length >= 3) {
+        next = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+      } else {
+        next = digits;
+      }
+    } else {
+      next = raw.replace(/[^\d/\-.]/g, "").slice(0, 10);
+    }
+
+    setText(next);
+    if (!next.trim()) {
+      onChange("");
+    } else {
+      const iso = parseDateToIso(next);
+      onChange(iso ?? next);
+    }
+  };
+
+  const handlePickerChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const iso = e.target.value;
+    setBlurred(false);
+    setText(iso ? formatIsoToDMY(iso) : "");
+    onChange(iso);
+  };
+
+  const handleOpenPicker = () => {
+    const el = pickerRef.current;
+    if (!el) return;
+    try {
+      if (typeof el.showPicker === "function") {
+        el.showPicker();
+        return;
+      }
+    } catch {
+      // Fallback di bawah
+    }
+    el.focus();
+    el.click();
+  };
+
+  return (
+    <div>
+      <div className="relative">
+        <input
+          type="text"
+          inputMode="numeric"
+          maxLength={10}
+          placeholder={placeholder}
+          value={text}
+          onChange={handleTextChange}
+          onBlur={() => setBlurred(true)}
+          className={`${className} pr-10 font-mono ${
+            showError
+              ? "!border-red-400 focus:!border-red-500 focus:!ring-red-500/20"
+              : ""
+          }`}
+        />
+        <button
+          type="button"
+          onClick={handleOpenPicker}
+          title="Pilih tanggal dari kalender"
+          aria-label="Pilih tanggal dari kalender"
+          className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-blue-700"
+        >
+          <Calendar className="h-4 w-4" />
+        </button>
+        <input
+          ref={pickerRef}
+          type="date"
+          tabIndex={-1}
+          aria-hidden="true"
+          value={isIsoDate(value) ? value : ""}
+          onChange={handlePickerChange}
+          className="pointer-events-none absolute right-0 bottom-0 h-0 w-0 opacity-0"
+        />
+      </div>
+      {showError ? (
+        <p className="mt-1 text-[11px] font-medium text-red-600">
+          Format tidak valid. Gunakan DD/MM/YYYY (contoh: 20/12/2026).
+        </p>
+      ) : parsedIso ? (
+        <p className="mt-1 text-[11px] text-slate-500">
+          Tercetak:{" "}
+          <span className="font-semibold text-slate-700">
+            {formatLongIndonesianDate(parsedIso)}
+          </span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 const defaultSettings: SchoolSettings = {
   namaSekolah: "",
@@ -30,7 +300,7 @@ const defaultSettings: SchoolSettings = {
   kodePos: "",
   kepalaSekolah: "",
   nipKepsek: "",
-  tahunAjaran: "2026/2027",
+  tahunAjaran: "",
   semester: "Ganjil",
   tempatRapor: "",
   tanggalRapor: "",
@@ -49,26 +319,56 @@ const labelCls =
 export default function SettingsPage() {
   const { toast, showToast, clearToast } = useToast();
   const [form, setForm] = useState<SchoolSettings>(defaultSettings);
+  const [currentAcademicYear, setCurrentAcademicYear] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [legacyTaNotice, setLegacyTaNotice] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadSettings() {
+      const suggestedTa = getSuggestedAcademicYear(new Date());
+      setCurrentAcademicYear(suggestedTa);
+
       try {
         const snap = await getDoc(doc(db, "settings", "sekolah"));
         if (snap.exists()) {
           const data = snap.data() as Partial<SchoolSettings>;
+          const rawTa = (data.tahunAjaran ?? "").trim();
+          let resolvedTa = rawTa || suggestedTa;
+
+          if (rawTa && !isValidAcademicYear(rawTa)) {
+            resolvedTa = normalizeAcademicYearFallback(rawTa, suggestedTa);
+            setLegacyTaNotice(
+              `Nilai Tahun Ajaran sebelumnya di database ("${rawTa}") tidak valid karena rentang bukan 1 tahun. Sistem menyesuaikan otomatis ke "${resolvedTa}" — klik Simpan Pengaturan untuk memperbarui.`,
+            );
+          }
+
+          const rawTglRapor = data.tanggalRapor ?? "";
+          const rawTglIdentitas = data.tanggalIdentitas ?? "";
+
           setForm({
             ...defaultSettings,
             ...data,
+            tahunAjaran: resolvedTa,
+            tanggalRapor: parseDateToIso(rawTglRapor) || rawTglRapor,
+            tanggalIdentitas:
+              parseDateToIso(rawTglIdentitas) || rawTglIdentitas,
             website: data.website ?? "",
             email: data.email ?? "",
             logoUrl: data.logoUrl ?? "",
-            tanggalIdentitas: data.tanggalIdentitas ?? "",
           });
+        } else {
+          setForm((prev) => ({
+            ...prev,
+            tahunAjaran: prev.tahunAjaran || suggestedTa,
+          }));
         }
       } catch (err) {
         console.error(err);
+        setForm((prev) => ({
+          ...prev,
+          tahunAjaran: prev.tahunAjaran || suggestedTa,
+        }));
         showToast("error", "Gagal memuat profil sekolah dari Firestore.");
       } finally {
         setLoading(false);
@@ -78,7 +378,15 @@ export default function SettingsPage() {
     loadSettings();
   }, [showToast]);
 
+  const academicYearOptions = useMemo(
+    () => generateAcademicYearOptions(currentAcademicYear, form.tahunAjaran),
+    [currentAcademicYear, form.tahunAjaran],
+  );
+
   const handleChange = (field: keyof SchoolSettings, value: string) => {
+    if (field === "tahunAjaran") {
+      setLegacyTaNotice(null);
+    }
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -118,6 +426,36 @@ export default function SettingsPage() {
       return;
     }
 
+    if (!isValidAcademicYear(form.tahunAjaran)) {
+      showToast(
+        "error",
+        "Tahun Ajaran tidak valid. Pilih dari daftar otomatis yang tersedia.",
+      );
+      return;
+    }
+
+    const rawTglRapor = form.tanggalRapor.trim();
+    const isoTglRapor = rawTglRapor ? parseDateToIso(rawTglRapor) : "";
+    if (rawTglRapor && !isoTglRapor) {
+      showToast(
+        "error",
+        "Format Tanggal Rapor tidak valid. Gunakan DD/MM/YYYY.",
+      );
+      return;
+    }
+
+    const rawTglIdentitas = (form.tanggalIdentitas ?? "").trim();
+    const isoTglIdentitas = rawTglIdentitas
+      ? parseDateToIso(rawTglIdentitas)
+      : "";
+    if (rawTglIdentitas && !isoTglIdentitas) {
+      showToast(
+        "error",
+        "Format Tanggal Lembar Identitas 2 tidak valid. Gunakan DD/MM/YYYY.",
+      );
+      return;
+    }
+
     setSaving(true);
     showToast("loading", "Menyimpan profil sekolah dan periode aktif...");
     try {
@@ -135,12 +473,13 @@ export default function SettingsPage() {
         tahunAjaran: form.tahunAjaran.trim(),
         semester: form.semester,
         tempatRapor: form.tempatRapor.trim(),
-        tanggalRapor: form.tanggalRapor.trim(),
+        tanggalRapor: isoTglRapor || "",
         website: (form.website ?? "").trim(),
         email: (form.email ?? "").trim(),
         logoUrl: (form.logoUrl ?? "").trim(),
-        tanggalIdentitas: (form.tanggalIdentitas ?? "").trim(),
+        tanggalIdentitas: isoTglIdentitas || "",
       });
+      setLegacyTaNotice(null);
       showToast(
         "success",
         "Profil sekolah dan periode aktif berhasil disimpan.",
@@ -217,7 +556,7 @@ export default function SettingsPage() {
                   <School className="h-4 w-4" />
                 </div>
                 <h3 className="text-sm font-bold tracking-tight text-slate-900">
-                  Identitas & Pimpinan
+                  Identitas &amp; Pimpinan
                 </h3>
               </div>
 
@@ -310,7 +649,7 @@ export default function SettingsPage() {
                   <MapPin className="h-4 w-4" />
                 </div>
                 <h3 className="text-sm font-bold tracking-tight text-slate-900">
-                  Alamat & Kontak Sekolah (Identitas 1)
+                  Alamat &amp; Kontak Sekolah (Identitas 1)
                 </h3>
               </div>
 
@@ -364,7 +703,7 @@ export default function SettingsPage() {
                 </div>
 
                 <div>
-                  <label className={labelCls}>Provinsi & Kode Pos</label>
+                  <label className={labelCls}>Provinsi &amp; Kode Pos</label>
                   <div className="grid grid-cols-3 gap-2">
                     <input
                       type="text"
@@ -424,25 +763,41 @@ export default function SettingsPage() {
                   <Calendar className="h-4 w-4" />
                 </div>
                 <h3 className="text-sm font-bold tracking-tight text-slate-900">
-                  Periode Aktif & Tanggal Rapor
+                  Periode Aktif &amp; Tanggal Rapor
                 </h3>
               </div>
+
+              {legacyTaNotice && (
+                <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <span>{legacyTaNotice}</span>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label className={labelCls}>
                     Tahun Ajaran <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="text"
-                    placeholder="2026/2027"
+                  <select
                     value={form.tahunAjaran}
                     onChange={(e) =>
                       handleChange("tahunAjaran", e.target.value)
                     }
-                    className={inputCls}
+                    className={`${inputCls} font-semibold`}
                     required
-                  />
+                  >
+                    {academicYearOptions.map((ta) => (
+                      <option key={ta} value={ta}>
+                        {ta}
+                        {ta === currentAcademicYear ? " (Berjalan)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Daftar disusun otomatis berurutan 1 tahun agar tidak terjadi
+                    salah ketik (mis. 2026/2028).
+                  </p>
                 </div>
 
                 <div>
@@ -473,27 +828,24 @@ export default function SettingsPage() {
                 </div>
 
                 <div>
-                  <label className={labelCls}>Tanggal Rapor</label>
-                  <input
-                    type="date"
+                  <label className={labelCls}>Tanggal Rapor (DD/MM/YYYY)</label>
+                  <DateInputDMY
                     value={form.tanggalRapor}
-                    onChange={(e) =>
-                      handleChange("tanggalRapor", e.target.value)
-                    }
+                    onChange={(val) => handleChange("tanggalRapor", val)}
+                    placeholder="DD/MM/YYYY"
                     className={inputCls}
                   />
                 </div>
 
                 <div className="md:col-span-2">
                   <label className={labelCls}>
-                    Tanggal Lembar Identitas 2 — Khusus Kelas 1 (Opsional)
+                    Tanggal Lembar Identitas 2 — Khusus Kelas 1 (DD/MM/YYYY,
+                    Opsional)
                   </label>
-                  <input
-                    type="date"
+                  <DateInputDMY
                     value={form.tanggalIdentitas ?? ""}
-                    onChange={(e) =>
-                      handleChange("tanggalIdentitas", e.target.value)
-                    }
+                    onChange={(val) => handleChange("tanggalIdentitas", val)}
+                    placeholder="DD/MM/YYYY"
                     className={inputCls}
                   />
                   <p className="mt-1 text-[11px] text-slate-500">

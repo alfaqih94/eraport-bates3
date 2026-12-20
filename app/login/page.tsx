@@ -9,7 +9,6 @@ import { auth, db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { UserProfile } from "@/types";
 import {
-  School,
   Mail,
   Lock,
   Eye,
@@ -161,12 +160,18 @@ export default function LoginPage() {
 
           {/* Identitas Aplikasi */}
           <div className="text-center">
-            <div className="mx-auto mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-blue-700 text-white shadow-[0_14px_30px_-8px_rgba(30,58,138,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] ring-4 ring-white/75">
-              <School className="h-6 w-6" />
+            <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/90 bg-white/85 p-1.5 shadow-[0_14px_30px_-10px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.95)] ring-4 ring-white/70">
+              <img
+                src="/logo-tut-wuri.png"
+                alt="Logo Tut Wuri Handayani"
+                width={52}
+                height={52}
+                className="h-full w-full object-contain"
+              />
             </div>
 
             <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
-              e-Raport UPTD SDN BATES 3
+              UPTD SDN BATES 3
             </h1>
             <p className="mt-0.5 text-xs font-medium tracking-wide text-slate-500">
               Sistem e-Raport Kurikulum Merdeka
@@ -178,12 +183,9 @@ export default function LoginPage() {
 
           {/* Pengantar Form */}
           <div className="mb-3">
-            <h2 className="text-sm font-semibold tracking-tight text-slate-800">
+            <h2 className="text-sm font-semibold tracking-tight justify-center text-slate-800">
               Masuk ke Akun Anda
             </h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
-              Gunakan email dan kata sandi dari Operator / Admin Sekolah.
-            </p>
           </div>
 
           {/* Pesan Error */}

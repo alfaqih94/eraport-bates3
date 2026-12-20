@@ -66,6 +66,9 @@ import {
   FileCheck2,
   MessageSquareText,
   ShieldAlert,
+  Sparkles,
+  RotateCcw,
+  Check,
 } from "lucide-react";
 
 interface AttendanceDraft {
@@ -74,12 +77,297 @@ interface AttendanceDraft {
   alfa: string;
 }
 
+interface KarakterOption {
+  id: string;
+  label: string;
+  clause: string;
+  polarity: "positif" | "negatif";
+}
+
+interface KarakterCategory {
+  key: string;
+  name: string;
+  positif: KarakterOption;
+  negatif: KarakterOption;
+}
+
+const KARAKTER_CATEGORIES: KarakterCategory[] = [
+  {
+    key: "akademik",
+    name: "Akademik & Belajar",
+    positif: {
+      id: "akademik_pos",
+      label: "Cepat Memahami",
+      clause:
+        "menunjukkan pemahaman yang baik serta mampu mengikuti materi pelajaran secara optimal",
+      polarity: "positif",
+    },
+    negatif: {
+      id: "akademik_neg",
+      label: "Perlu Bimbingan",
+      clause:
+        "masih memerlukan bimbingan tambahan dalam memahami beberapa materi pelajaran",
+      polarity: "negatif",
+    },
+  },
+  {
+    key: "disiplin",
+    name: "Kedisiplinan",
+    positif: {
+      id: "disiplin_pos",
+      label: "Disiplin & Tepat Waktu",
+      clause:
+        "sangat disiplin, hadir tepat waktu, dan selalu menaati tata tertib sekolah",
+      polarity: "positif",
+    },
+    negatif: {
+      id: "disiplin_neg",
+      label: "Kurang Disiplin",
+      clause:
+        "perlu meningkatkan kedisiplinan dalam menaati tata tertib sekolah serta ketepatan waktu hadir",
+      polarity: "negatif",
+    },
+  },
+  {
+    key: "tanggung_jawab",
+    name: "Tanggung Jawab",
+    positif: {
+      id: "tanggung_jawab_pos",
+      label: "Tertib Tugas",
+      clause:
+        "memiliki rasa tanggung jawab yang tinggi dan selalu menyelesaikan tugas tepat waktu",
+      polarity: "positif",
+    },
+    negatif: {
+      id: "tanggung_jawab_neg",
+      label: "Sering Menunda Tugas",
+      clause:
+        "perlu membiasakan diri menyelesaikan tugas tepat waktu tanpa sering diingatkan",
+      polarity: "negatif",
+    },
+  },
+  {
+    key: "sikap",
+    name: "Sikap & Sopan Santun",
+    positif: {
+      id: "sikap_pos",
+      label: "Sopan & Santun",
+      clause:
+        "menunjukkan sikap ramah, sopan santun, serta menghormati guru dan teman",
+      polarity: "positif",
+    },
+    negatif: {
+      id: "sikap_neg",
+      label: "Perlu Jaga Sikap",
+      clause:
+        "perlu lebih menjaga sikap, tutur kata, dan rasa hormat kepada guru maupun teman",
+      polarity: "negatif",
+    },
+  },
+  {
+    key: "keaktifan",
+    name: "Keaktifan & Percaya Diri",
+    positif: {
+      id: "keaktifan_pos",
+      label: "Aktif & Percaya Diri",
+      clause:
+        "aktif berpartisipasi, berani bertanya, dan percaya diri menyampaikan pendapat di kelas",
+      polarity: "positif",
+    },
+    negatif: {
+      id: "keaktifan_neg",
+      label: "Pasif / Kurang PD",
+      clause:
+        "perlu didorong agar lebih percaya diri, aktif bertanya, dan berani terlibat dalam kegiatan kelas",
+      polarity: "negatif",
+    },
+  },
+  {
+    key: "fokus",
+    name: "Fokus Belajar",
+    positif: {
+      id: "fokus_pos",
+      label: "Fokus & Tekun",
+      clause:
+        "mampu berkonsentrasi dengan baik dan tekun mengikuti proses pembelajaran",
+      polarity: "positif",
+    },
+    negatif: {
+      id: "fokus_neg",
+      label: "Kurang Fokus",
+      clause:
+        "perlu melatih konsentrasi agar tidak mudah teralihkan atau bercanda saat belajar berlangsung",
+      polarity: "negatif",
+    },
+  },
+  {
+    key: "sosial",
+    name: "Kerja Sama & Sosial",
+    positif: {
+      id: "sosial_pos",
+      label: "Kompak & Peduli",
+      clause: "mudah bekerja sama dalam kelompok serta senang membantu teman",
+      polarity: "positif",
+    },
+    negatif: {
+      id: "sosial_neg",
+      label: "Perlu Kerja Sama",
+      clause:
+        "perlu belajar lebih sabar, mau berbagi peran, dan bekerja sama dengan teman sebaya",
+      polarity: "negatif",
+    },
+  },
+  {
+    key: "mandiri",
+    name: "Kemandirian",
+    positif: {
+      id: "mandiri_pos",
+      label: "Mandiri",
+      clause:
+        "sudah mampu belajar serta menyiapkan perlengkapan sekolah secara mandiri",
+      polarity: "positif",
+    },
+    negatif: {
+      id: "mandiri_neg",
+      label: "Masih Bergantung",
+      clause:
+        "perlu dilatih agar lebih mandiri dalam belajar serta menyiapkan kebutuhan sekolah sendiri",
+      polarity: "negatif",
+    },
+  },
+  {
+    key: "kerapian",
+    name: "Kerapian & Kebersihan",
+    positif: {
+      id: "kerapian_pos",
+      label: "Rapi & Bersih",
+      clause:
+        "selalu menjaga kerapian berpakaian, tulisan, serta kebersihan lingkungan kelas",
+      polarity: "positif",
+    },
+    negatif: {
+      id: "kerapian_neg",
+      label: "Kurang Rapi",
+      clause:
+        "perlu lebih memperhatikan kerapian tulisan, seragam, serta kebersihan meja dan kelas",
+      polarity: "negatif",
+    },
+  },
+  {
+    key: "kehadiran",
+    name: "Kehadiran",
+    positif: {
+      id: "kehadiran_pos",
+      label: "Rajin Hadir",
+      clause:
+        "rajin hadir ke sekolah dan hampir tidak pernah absen selama semester ini",
+      polarity: "positif",
+    },
+    negatif: {
+      id: "kehadiran_neg",
+      label: "Sering Absen",
+      clause:
+        "perlu meningkatkan kehadiran di sekolah agar tidak tertinggal materi pembelajaran",
+      polarity: "negatif",
+    },
+  },
+];
+
+const ALL_KARAKTER_OPTIONS: KarakterOption[] = KARAKTER_CATEGORIES.flatMap(
+  (c) => [c.positif, c.negatif],
+);
+
+const KARAKTER_BY_ID = new Map(ALL_KARAKTER_OPTIONS.map((o) => [o.id, o]));
+
 const PREDIKAT_OPTIONS: ExtracurricularPredikat[] = [
   "Sangat Baik",
   "Baik",
   "Cukup",
   "Kurang",
 ];
+
+function formatCallName(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return "";
+  if (clean === clean.toLowerCase()) {
+    return clean.charAt(0).toUpperCase() + clean.slice(1);
+  }
+  return clean;
+}
+
+function getStudentCallName(student: StudentData): string {
+  const panggilan = student.namaPanggilan?.trim();
+  if (panggilan) return formatCallName(panggilan);
+  const firstWord = (student.namaLengkap || "").trim().split(/\s+/)[0] || "";
+  return formatCallName(firstWord) || "Siswa";
+}
+
+function replaceAnanda(text: string, panggilan: string): string {
+  const safeName = formatCallName(panggilan) || "Siswa";
+  return text.replace(/\bananda\b/gi, safeName);
+}
+
+function buildCatatanWali(selectedIds: string[], panggilan: string): string {
+  const name = formatCallName(panggilan) || "Siswa";
+  const selectedSet = new Set(selectedIds);
+  const orderedSelected = ALL_KARAKTER_OPTIONS.filter((opt) =>
+    selectedSet.has(opt.id),
+  );
+  if (orderedSelected.length === 0) return "";
+
+  const positives = orderedSelected.filter((o) => o.polarity === "positif");
+  const negatives = orderedSelected.filter((o) => o.polarity === "negatif");
+
+  const sentences: string[] = [];
+
+  positives.forEach((item, idx) => {
+    if (idx === 0) {
+      sentences.push(`Pada semester ini, ${name} ${item.clause}.`);
+    } else if (idx === 1) {
+      sentences.push(`Selain itu, ${name} juga ${item.clause}.`);
+    } else if (idx === 2) {
+      sentences.push(`${name} pun ${item.clause}.`);
+    } else if (idx === 3) {
+      sentences.push(`Tidak hanya itu, ${name} ${item.clause}.`);
+    } else {
+      sentences.push(`Lebih lanjut, ${name} ${item.clause}.`);
+    }
+  });
+
+  negatives.forEach((item, idx) => {
+    if (idx === 0) {
+      sentences.push(
+        positives.length > 0
+          ? `Namun, ${name} ${item.clause}.`
+          : `Pada semester ini, ${name} ${item.clause}.`,
+      );
+    } else if (idx === 1) {
+      sentences.push(`Selain itu, ${name} juga ${item.clause}.`);
+    } else if (idx === 2) {
+      sentences.push(`Di samping itu, ${name} ${item.clause}.`);
+    } else if (idx === 3) {
+      sentences.push(`Tidak hanya itu, ${name} ${item.clause}.`);
+    } else {
+      sentences.push(`Lebih lanjut, ${name} ${item.clause}.`);
+    }
+  });
+
+  if (positives.length > 0 && negatives.length === 0) {
+    sentences.push(
+      `Pertahankan terus semangat belajar dan sikap baik tersebut. Semoga ${name} semakin berkembang dan meraih hasil yang lebih baik pada semester berikutnya.`,
+    );
+  } else if (positives.length === 0 && negatives.length > 0) {
+    sentences.push(
+      `Dengan semangat berlatih serta pendampingan bersama antara sekolah dan orang tua, ${name} diharapkan dapat menunjukkan perkembangan yang jauh lebih baik pada semester berikutnya.`,
+    );
+  } else {
+    sentences.push(
+      `Terus pertahankan kebaikan yang sudah dimiliki. Dengan bimbingan bersama antara guru dan orang tua, ${name} pasti mampu memperbaiki hal-hal tersebut dan berkembang lebih optimal pada semester berikutnya.`,
+    );
+  }
+
+  return sentences.join(" ");
+}
 
 export default function WaliKelasPage() {
   const { profile } = useAuth();
@@ -122,6 +410,8 @@ export default function WaliKelasPage() {
   const [modalAlfa, setModalAlfa] = useState("0");
   const [modalEkskul, setModalEkskul] = useState<ExtracurricularItem[]>([]);
   const [modalCatatan, setModalCatatan] = useState("");
+  const [modalPanggilan, setModalPanggilan] = useState("");
+  const [modalSelectedTraits, setModalSelectedTraits] = useState<string[]>([]);
   const [modalKeputusan, setModalKeputusan] = useState("");
   const [savingModal, setSavingModal] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -482,6 +772,8 @@ export default function WaliKelasPage() {
         : [],
     );
     setModalCatatan(existing?.catatanWali || "");
+    setModalPanggilan(getStudentCallName(student));
+    setModalSelectedTraits([]);
 
     const defaultDecision =
       settings?.semester === "Genap" && selectedClass
@@ -489,6 +781,70 @@ export default function WaliKelasPage() {
         : "";
     setModalKeputusan(existing?.keputusanNaik || defaultDecision);
     setModalError(null);
+  };
+
+  const effectiveCallName = useMemo(() => {
+    if (modalPanggilan.trim()) return formatCallName(modalPanggilan);
+    if (editingStudent) return getStudentCallName(editingStudent);
+    return "Siswa";
+  }, [modalPanggilan, editingStudent]);
+
+  const selectedTraitCounts = useMemo(() => {
+    let positif = 0;
+    let negatif = 0;
+    for (const id of modalSelectedTraits) {
+      const opt = KARAKTER_BY_ID.get(id);
+      if (opt?.polarity === "positif") positif++;
+      else if (opt?.polarity === "negatif") negatif++;
+    }
+    return { positif, negatif };
+  }, [modalSelectedTraits]);
+
+  const hasAnandaInNote = useMemo(
+    () => /\bananda\b/i.test(modalCatatan),
+    [modalCatatan],
+  );
+
+  const handleToggleKarakter = (
+    category: KarakterCategory,
+    traitId: string,
+  ) => {
+    const nextIds = modalSelectedTraits.includes(traitId)
+      ? modalSelectedTraits.filter((id) => id !== traitId)
+      : [
+          ...modalSelectedTraits.filter(
+            (id) => id !== category.positif.id && id !== category.negatif.id,
+          ),
+          traitId,
+        ];
+
+    setModalSelectedTraits(nextIds);
+    setModalCatatan(
+      nextIds.length > 0 ? buildCatatanWali(nextIds, effectiveCallName) : "",
+    );
+  };
+
+  const handleChangeModalPanggilan = (value: string) => {
+    setModalPanggilan(value);
+    if (modalSelectedTraits.length > 0 && editingStudent) {
+      const nextCall =
+        formatCallName(value) || getStudentCallName(editingStudent);
+      setModalCatatan(buildCatatanWali(modalSelectedTraits, nextCall));
+    }
+  };
+
+  const handleResetKarakter = () => {
+    setModalSelectedTraits([]);
+    setModalCatatan("");
+  };
+
+  const handleApplyLegacyTemplate = (tplText: string) => {
+    setModalSelectedTraits([]);
+    setModalCatatan(replaceAnanda(tplText, effectiveCallName));
+  };
+
+  const handleReplaceAnandaInNote = () => {
+    setModalCatatan((prev) => replaceAnanda(prev, effectiveCallName));
   };
 
   const handleAddEkskul = () => {
@@ -901,6 +1257,9 @@ export default function WaliKelasPage() {
                                 </p>
                                 <p className="text-[11px] text-slate-400 font-mono">
                                   {row.student.nisn || row.student.nis || "-"}
+                                  {row.student.namaPanggilan?.trim()
+                                    ? ` • ${row.student.namaPanggilan.trim()}`
+                                    : ""}
                                 </p>
                               </td>
 
@@ -1041,7 +1400,7 @@ export default function WaliKelasPage() {
           {/* Modal Detail Wali Kelas */}
           {editingStudent && selectedClass && settings && (
             <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-              <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+              <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
                   <div>
                     <h3 className="font-bold text-slate-800">
@@ -1072,6 +1431,7 @@ export default function WaliKelasPage() {
                     </div>
                   )}
 
+                  {/* 1. Ketidakhadiran */}
                   <div>
                     <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
                       1. Ketidakhadiran (Hari)
@@ -1119,6 +1479,7 @@ export default function WaliKelasPage() {
                     </div>
                   </div>
 
+                  {/* 2. Ekstrakurikuler */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -1213,31 +1574,185 @@ export default function WaliKelasPage() {
                     )}
                   </div>
 
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                      3. Catatan Wali Kelas
-                    </h4>
-                    <div className="flex flex-wrap gap-1.5 mb-2">
-                      {CATATAN_WALI_TEMPLATES.map((tpl) => (
-                        <button
-                          key={tpl.label}
-                          type="button"
-                          onClick={() => setModalCatatan(tpl.text)}
-                          className="text-[11px] font-medium bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-600 border border-slate-200 px-2.5 py-1 rounded-lg transition cursor-pointer"
-                        >
-                          + {tpl.label}
-                        </button>
-                      ))}
+                  {/* 3. Catatan Wali Kelas dengan Multi-Karakter */}
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                        <span>3. Catatan Wali Kelas</span>
+                      </h4>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {selectedTraitCounts.positif > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">
+                            {selectedTraitCounts.positif} Positif
+                          </span>
+                        )}
+                        {selectedTraitCounts.negatif > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-semibold">
+                            {selectedTraitCounts.negatif} Perlu Bimbingan
+                          </span>
+                        )}
+                        {(modalSelectedTraits.length > 0 || modalCatatan) && (
+                          <button
+                            type="button"
+                            onClick={handleResetKarakter}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reset</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <textarea
-                      rows={3}
-                      placeholder="Tulis catatan motivasi atau perkembangan siswa..."
-                      value={modalCatatan}
-                      onChange={(e) => setModalCatatan(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+
+                    {/* Panel Nama Panggilan & Pemilih Multi-Karakter */}
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                        <div className="text-[11px] text-slate-600 leading-snug">
+                          Pilih 1 atau beberapa karakter di bawah (otomatis
+                          menyusun kalimat positif &amp; perbaikan menggunakan
+                          nama panggilan).
+                          {!editingStudent.namaPanggilan?.trim() && (
+                            <span className="block text-amber-700 font-medium mt-0.5">
+                              Nama panggilan belum diatur di Data Siswa —
+                              sementara memakai kata pertama nama lengkap.
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <label className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+                            Panggilan:
+                          </label>
+                          <input
+                            type="text"
+                            value={modalPanggilan}
+                            onChange={(e) =>
+                              handleChangeModalPanggilan(e.target.value)
+                            }
+                            placeholder={getStudentCallName(editingStudent)}
+                            className="w-28 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        {KARAKTER_CATEGORIES.map((cat) => {
+                          const isPos = modalSelectedTraits.includes(
+                            cat.positif.id,
+                          );
+                          const isNeg = modalSelectedTraits.includes(
+                            cat.negatif.id,
+                          );
+
+                          return (
+                            <div
+                              key={cat.key}
+                              className="bg-white border border-slate-200/80 rounded-lg p-2 space-y-1.5"
+                            >
+                              <p className="text-[11px] font-bold text-slate-700">
+                                {cat.name}
+                              </p>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleKarakter(cat, cat.positif.id)
+                                  }
+                                  className={`px-2 py-1.5 rounded-lg text-[11px] font-medium border text-left transition flex items-center gap-1 cursor-pointer ${
+                                    isPos
+                                      ? "bg-emerald-600 border-emerald-600 text-white font-semibold"
+                                      : "bg-emerald-50/50 border-emerald-200 text-emerald-800 hover:bg-emerald-100/70"
+                                  }`}
+                                >
+                                  {isPos ? (
+                                    <Check className="w-3 h-3 shrink-0" />
+                                  ) : (
+                                    <span className="font-bold shrink-0">
+                                      +
+                                    </span>
+                                  )}
+                                  <span className="truncate">
+                                    {cat.positif.label}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleKarakter(cat, cat.negatif.id)
+                                  }
+                                  className={`px-2 py-1.5 rounded-lg text-[11px] font-medium border text-left transition flex items-center gap-1 cursor-pointer ${
+                                    isNeg
+                                      ? "bg-rose-600 border-rose-600 text-white font-semibold"
+                                      : "bg-rose-50/50 border-rose-200 text-rose-800 hover:bg-rose-100/70"
+                                  }`}
+                                >
+                                  {isNeg ? (
+                                    <Check className="w-3 h-3 shrink-0" />
+                                  ) : (
+                                    <span className="font-bold shrink-0">
+                                      −
+                                    </span>
+                                  )}
+                                  <span className="truncate">
+                                    {cat.negatif.label}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {CATATAN_WALI_TEMPLATES.length > 0 && (
+                        <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide mr-1">
+                            Template singkat:
+                          </span>
+                          {CATATAN_WALI_TEMPLATES.map((tpl) => (
+                            <button
+                              key={tpl.label}
+                              type="button"
+                              onClick={() =>
+                                handleApplyLegacyTemplate(tpl.text)
+                              }
+                              className="text-[11px] font-medium bg-white hover:bg-blue-50 hover:text-blue-700 text-slate-600 border border-slate-200 px-2 py-0.5 rounded-lg transition cursor-pointer"
+                            >
+                              {tpl.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {hasAnandaInNote && (
+                        <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 text-[11px] text-amber-800">
+                          <span>
+                            Ditemukan kata <strong>&ldquo;ananda&rdquo;</strong>{" "}
+                            di catatan saat ini.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleReplaceAnandaInNote}
+                            className="font-semibold underline underline-offset-2 hover:text-amber-950 cursor-pointer shrink-0"
+                          >
+                            Ganti jadi &ldquo;{effectiveCallName}&rdquo;
+                          </button>
+                        </div>
+                      )}
+                      <textarea
+                        rows={4}
+                        placeholder="Pilih karakter di atas untuk membuat catatan otomatis, atau tulis manual..."
+                        value={modalCatatan}
+                        onChange={(e) => setModalCatatan(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed"
+                      />
+                    </div>
                   </div>
 
+                  {/* 4. Keputusan Kenaikan / Kelulusan */}
                   {settings.semester === "Genap" && (
                     <div>
                       <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">

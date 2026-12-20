@@ -73,6 +73,7 @@ export interface StudentData {
   nis: string;
   nisn: string;
   namaLengkap: string;
+  namaPanggilan?: string;
   jenisKelamin: Gender;
   tempatLahir: string;
   tanggalLahir: string; // format YYYY-MM-DD

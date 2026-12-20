@@ -238,7 +238,7 @@ export default function DashboardLayout({
               </div>
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold leading-tight tracking-tight text-slate-900">
-                  e-Rapor SD
+                  sistem e-Raport
                 </p>
                 <p className="truncate text-[11px] font-medium text-slate-500">
                   {schoolName}
