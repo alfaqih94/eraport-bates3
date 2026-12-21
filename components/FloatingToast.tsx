@@ -65,7 +65,7 @@ const DEFAULT_TITLES: Record<ToastType, string> = {
 export default function FloatingToast({
   toast,
   onClose,
-  duration = 5000,
+  duration = 2000,
 }: FloatingToastProps) {
   const mounted = useSyncExternalStore(
     emptySubscribe,
