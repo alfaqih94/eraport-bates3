@@ -15,7 +15,6 @@ import {
   doc,
   getDocs,
   updateDoc,
-  writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -30,75 +29,8 @@ import {
   X,
   Loader2,
   AlertCircle,
-  Sparkles,
   BookOpen,
 } from "lucide-react";
-
-const TEMPLATE_MAPEL: Omit<SubjectData, "id">[] = [
-  {
-    kodeMapel: "PAI",
-    namaMapel: "Pendidikan Agama dan Budi Pekerti",
-    kelompok: "Wajib",
-    tingkatList: [1, 2, 3, 4, 5, 6],
-    urutan: 1,
-  },
-  {
-    kodeMapel: "PP",
-    namaMapel: "Pendidikan Pancasila",
-    kelompok: "Wajib",
-    tingkatList: [1, 2, 3, 4, 5, 6],
-    urutan: 2,
-  },
-  {
-    kodeMapel: "BIND",
-    namaMapel: "Bahasa Indonesia",
-    kelompok: "Wajib",
-    tingkatList: [1, 2, 3, 4, 5, 6],
-    urutan: 3,
-  },
-  {
-    kodeMapel: "MTK",
-    namaMapel: "Matematika",
-    kelompok: "Wajib",
-    tingkatList: [1, 2, 3, 4, 5, 6],
-    urutan: 4,
-  },
-  {
-    kodeMapel: "IPAS",
-    namaMapel: "Ilmu Pengetahuan Alam dan Sosial (IPAS)",
-    kelompok: "Wajib",
-    tingkatList: [3, 4, 5, 6],
-    urutan: 5,
-  },
-  {
-    kodeMapel: "PJOK",
-    namaMapel: "Pendidikan Jasmani, Olahraga, dan Kesehatan",
-    kelompok: "Wajib",
-    tingkatList: [1, 2, 3, 4, 5, 6],
-    urutan: 6,
-  },
-  {
-    kodeMapel: "SENI",
-    namaMapel: "Seni dan Budaya",
-    kelompok: "Wajib",
-    tingkatList: [1, 2, 3, 4, 5, 6],
-    urutan: 7,
-  },
-  {
-    kodeMapel: "BING",
-    namaMapel: "Bahasa Inggris",
-    kelompok: "Wajib",
-    tingkatList: [3, 4, 5, 6],
-    urutan: 8,
-  },
-  {
-    kodeMapel: "BD",
-    namaMapel: "Bahasa Daerah",
-    kelompok: "Muatan Lokal",
-    tingkatList: [1, 2, 3, 4, 5, 6],
-    urutan: 9,
-  },
-];
 
 const inputCls =
   "w-full rounded-xl border border-slate-200/90 bg-white/85 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] transition focus:border-blue-500/50 focus:bg-white focus:ring-2 focus:ring-blue-600/20 focus:outline-none";
@@ -116,7 +48,6 @@ export default function MapelPage() {
 
   const [subjects, setSubjects] = useState<SubjectData[]>([]);
   const [loading, setLoading] = useState(true);
-  const [importingTemplate, setImportingTemplate] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState<SubjectData | null>(
@@ -158,45 +89,6 @@ export default function MapelPage() {
     const mulok = subjects.length - wajib;
     return { wajib, mulok };
   }, [subjects]);
-
-  const handleLoadTemplate = async () => {
-    setImportingTemplate(true);
-    showToast("loading", "Memeriksa dan menambahkan template mapel SD...");
-    try {
-      const existingCodes = new Set(
-        subjects.map((s) => s.kodeMapel.toUpperCase()),
-      );
-      const toAdd = TEMPLATE_MAPEL.filter(
-        (m) => !existingCodes.has(m.kodeMapel.toUpperCase()),
-      );
-
-      if (toAdd.length === 0) {
-        showToast(
-          "success",
-          "Semua mata pelajaran template SD sudah tersedia.",
-        );
-        return;
-      }
-
-      const batch = writeBatch(db);
-      for (const item of toAdd) {
-        const ref = doc(collection(db, "subjects"));
-        batch.set(ref, item);
-      }
-      await batch.commit();
-
-      showToast(
-        "success",
-        `${toAdd.length} mata pelajaran template SD berhasil ditambahkan.`,
-      );
-      await fetchData();
-    } catch (err) {
-      console.error(err);
-      showToast("error", "Gagal memuat template mapel.");
-    } finally {
-      setImportingTemplate(false);
-    }
-  };
 
   const openCreateModal = () => {
     setEditingSubject(null);
@@ -348,19 +240,6 @@ export default function MapelPage() {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={handleLoadTemplate}
-                disabled={importingTemplate}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/85 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100/90 disabled:opacity-60"
-              >
-                {importingTemplate ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Sparkles className="h-4 w-4" />
-                )}
-                <span>Template Mapel SD</span>
-              </button>
-              <button
-                type="button"
                 onClick={openCreateModal}
                 className={primaryBtnCls}
               >
@@ -386,15 +265,6 @@ export default function MapelPage() {
                   Belum ada mata pelajaran
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleLoadTemplate}
-                    disabled={importingTemplate}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-500 hover:to-teal-500"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    <span>Muat Template SD</span>
-                  </button>
                   <button
                     type="button"
                     onClick={openCreateModal}
