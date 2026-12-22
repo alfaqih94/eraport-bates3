@@ -324,7 +324,7 @@ export default function DashboardLayout({
         {/* Kolom Konten Utama */}
         <div className="flex min-w-0 flex-1 flex-col print:block">
           {/* Topbar Glass */}
-          <header className="glass-panel sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b px-4 sm:px-6 print:hidden">
+          <header className="glass-panel sticky top-0 z-30 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-6 print:hidden">
             <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
@@ -350,7 +350,7 @@ export default function DashboardLayout({
           </header>
 
           {/* Isi Halaman */}
-          <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6 print:max-w-none print:p-0">
+          <main className="mx-auto w-full max-w-7xl flex-1 p-3 sm:p-6 print:max-w-none print:p-0">
             {children}
           </main>
         </div>

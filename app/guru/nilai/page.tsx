@@ -55,6 +55,9 @@ import {
   BookOpen,
   Lock,
   Check,
+  Search,
+  LayoutGrid,
+  Table2,
 } from "lucide-react";
 
 interface RowDraft {
@@ -67,6 +70,9 @@ interface RowDraft {
   customTerendah: string;
 }
 
+type ViewMode = "auto" | "card" | "table";
+type StatusFilter = "all" | "incomplete" | "invalid";
+
 const WEIGHT_PRESETS: { label: string; bobotSTS: number; bobotSAS: number }[] =
   [
     { label: "TP 100%", bobotSTS: 0, bobotSAS: 0 },
@@ -74,6 +80,21 @@ const WEIGHT_PRESETS: { label: string; bobotSTS: number; bobotSAS: number }[] =
     { label: "50 / 25 / 25", bobotSTS: 25, bobotSAS: 25 },
     { label: "40 / 30 / 30", bobotSTS: 30, bobotSAS: 30 },
   ];
+
+const NO_SPINNER_CLS =
+  "[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none";
+
+function emptyDraft(): RowDraft {
+  return {
+    tpInputs: {},
+    tpStatus: {},
+    stsInput: "",
+    sasInput: "",
+    deskripsiManual: false,
+    customTertinggi: "",
+    customTerendah: "",
+  };
+}
 
 function joinIndonesianList(items: string[]): string {
   if (items.length === 0) return "";
@@ -172,6 +193,10 @@ export default function InputNilaiPage() {
   const [bobotSTS, setBobotSTS] = useState(20);
   const [bobotSAS, setBobotSAS] = useState(20);
   const bobotTP = Math.max(0, 100 - bobotSTS - bobotSAS);
+
+  const [viewMode, setViewMode] = useState<ViewMode>("auto");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
   const [loadingTable, setLoadingTable] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -442,6 +467,8 @@ export default function InputNilaiPage() {
       });
       if (!ok) return;
     }
+    setSearchQuery("");
+    setStatusFilter("all");
     setSelectedClassId(nextClassId);
   };
 
@@ -458,18 +485,10 @@ export default function InputNilaiPage() {
       });
       if (!ok) return;
     }
+    setSearchQuery("");
+    setStatusFilter("all");
     setSelectedSubjectId(nextSubjectId);
   };
-
-  const emptyDraft = (): RowDraft => ({
-    tpInputs: {},
-    tpStatus: {},
-    stsInput: "",
-    sasInput: "",
-    deskripsiManual: false,
-    customTertinggi: "",
-    customTerendah: "",
-  });
 
   const updateTPInput = (studentId: string, tpId: string, value: string) => {
     setDrafts((prev) => {
@@ -575,7 +594,7 @@ export default function InputNilaiPage() {
   };
 
   const computedRows = useMemo(() => {
-    return students.map((student) => {
+    return students.map((student, index) => {
       const draft: RowDraft = drafts[student.id] || emptyDraft();
 
       const nilaiTP: Record<string, number | null> = {};
@@ -618,6 +637,7 @@ export default function InputNilaiPage() {
         : autoDesc.deskripsiTerendah;
 
       return {
+        index,
         student,
         draft,
         nilaiTP,
@@ -648,10 +668,42 @@ export default function InputNilaiPage() {
     return total;
   }, [computedRows]);
 
+  const invalidStudentCount = useMemo(
+    () => computedRows.filter((r) => r.hasInvalid).length,
+    [computedRows],
+  );
+
   const filledStudentsCount = useMemo(
     () => computedRows.filter((r) => r.nilaiAkhir !== null).length,
     [computedRows],
   );
+
+  const incompleteStudentsCount = useMemo(
+    () => computedRows.filter((r) => r.nilaiAkhir === null).length,
+    [computedRows],
+  );
+
+  const filteredRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return computedRows.filter((row) => {
+      if (statusFilter === "incomplete" && row.nilaiAkhir !== null) {
+        return false;
+      }
+      if (statusFilter === "invalid" && !row.hasInvalid) {
+        return false;
+      }
+      if (!q) return true;
+      const haystack = [
+        row.student.namaLengkap,
+        row.student.namaPanggilan ?? "",
+        row.student.nis ?? "",
+        row.student.nisn ?? "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [computedRows, searchQuery, statusFilter]);
 
   const openDescModal = (row: (typeof computedRows)[number]) => {
     setEditingStudent(row.student);
@@ -891,6 +943,26 @@ export default function InputNilaiPage() {
     }
   }, [activeModalRow]);
 
+  const cardContainerCls =
+    viewMode === "card"
+      ? "block"
+      : viewMode === "table"
+        ? "hidden"
+        : "block lg:hidden";
+
+  const tableContainerCls =
+    viewMode === "table"
+      ? "block"
+      : viewMode === "card"
+        ? "hidden"
+        : "hidden lg:block";
+
+  const showMobileSaveBar =
+    !initLoading &&
+    !loadingTable &&
+    students.length > 0 &&
+    Boolean(selectedSubjectId);
+
   return (
     <ProtectedRoute allowedRoles={["guru"]}>
       <>
@@ -905,11 +977,11 @@ export default function InputNilaiPage() {
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
               <div>
                 <p className="font-semibold">
-                  Pengaturan Tahun Ajaran & Semester belum diisi
+                  Pengaturan Tahun Ajaran &amp; Semester belum diisi
                 </p>
                 <p className="mt-1">
                   Minta Administrator melengkapi menu{" "}
-                  <strong>Profil Sekolah & TA</strong> terlebih dahulu agar
+                  <strong>Profil Sekolah &amp; TA</strong> terlebih dahulu agar
                   nilai tersimpan pada semester yang tepat.
                 </p>
               </div>
@@ -940,9 +1012,9 @@ export default function InputNilaiPage() {
               </p>
             </div>
           ) : (
-            <>
+            <div className={showMobileSaveBar ? "pb-24 lg:pb-0" : ""}>
               {/* Panel Filter Kelas, Mapel & Bobot */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 mb-5 space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 mb-4 space-y-4 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                   <div className="text-xs text-slate-600">
                     Periode Aktif:{" "}
@@ -950,10 +1022,15 @@ export default function InputNilaiPage() {
                       TA {settings.tahunAjaran} • Semester {settings.semester}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     {isDirty && (
                       <span className="bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-semibold">
                         Belum disimpan
+                      </span>
+                    )}
+                    {invalidCellCount > 0 && (
+                      <span className="bg-red-100 text-red-700 px-2.5 py-0.5 rounded-full font-semibold">
+                        {invalidCellCount} tidak valid
                       </span>
                     )}
                     <span className="bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full font-medium">
@@ -962,7 +1039,7 @@ export default function InputNilaiPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-end">
                   <div className="md:col-span-4">
                     <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1.5">
                       Pilih Kelas
@@ -970,7 +1047,7 @@ export default function InputNilaiPage() {
                     <select
                       value={selectedClassId}
                       onChange={(e) => void handleSelectClass(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                     >
                       {allowedClasses.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -990,7 +1067,7 @@ export default function InputNilaiPage() {
                     <select
                       value={selectedSubjectId}
                       onChange={(e) => void handleSelectSubject(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       disabled={availableSubjects.length === 0}
                     >
                       {availableSubjects.length === 0 ? (
@@ -1007,14 +1084,14 @@ export default function InputNilaiPage() {
                     </select>
                   </div>
 
-                  <div className="md:col-span-4 flex flex-wrap md:justify-end gap-2">
+                  <div className="md:col-span-4 grid grid-cols-2 sm:flex sm:flex-wrap md:justify-end gap-2">
                     <button
                       type="button"
                       onClick={handleExportExcel}
                       disabled={loadingTable || computedRows.length === 0}
-                      className="bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 border border-slate-300 font-semibold px-3.5 py-2.5 rounded-xl text-sm flex items-center gap-1.5 transition cursor-pointer"
+                      className="min-h-[44px] justify-center bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 border border-slate-300 font-semibold px-3.5 py-2.5 rounded-xl text-sm flex items-center gap-1.5 transition cursor-pointer"
                     >
-                      <Download className="w-4 h-4" />
+                      <Download className="w-4 h-4 shrink-0" />
                       <span>Export Excel</span>
                     </button>
 
@@ -1027,72 +1104,81 @@ export default function InputNilaiPage() {
                         students.length === 0 ||
                         !selectedSubjectId
                       }
-                      className="bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white font-semibold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2 transition cursor-pointer shadow-sm"
+                      className="min-h-[44px] justify-center bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white font-semibold px-4 sm:px-5 py-2.5 rounded-xl text-sm flex items-center gap-2 transition cursor-pointer shadow-sm"
                     >
                       {saving ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                       ) : (
-                        <Save className="w-4 h-4" />
+                        <Save className="w-4 h-4 shrink-0" />
                       )}
-                      <span>Simpan Semua Nilai</span>
+                      <span>Simpan Semua</span>
                     </button>
                   </div>
                 </div>
 
                 {/* Bobot Nilai Akhir */}
                 <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
+                  <div className="space-y-2 lg:space-y-0 lg:flex lg:flex-wrap lg:items-center lg:gap-3 text-xs text-slate-700">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
                       <SlidersHorizontal className="w-3.5 h-3.5 text-blue-700" />
                       Bobot Nilai Akhir:
                     </span>
 
-                    <label className="inline-flex items-center gap-1.5">
-                      <span>STS</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={bobotSTS}
-                        onWheel={(e) => e.currentTarget.blur()}
-                        onChange={(e) =>
-                          handleSTSWeightChange(Number(e.target.value))
-                        }
-                        className="w-16 px-2 py-1 rounded-lg border border-slate-300 bg-white text-center text-xs font-semibold text-slate-900"
-                      />
-                      <span>%</span>
-                    </label>
+                    <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center sm:gap-2">
+                      <label className="flex flex-col sm:flex-row sm:items-center gap-1">
+                        <span className="text-[11px] font-medium text-slate-500 sm:text-slate-700">
+                          STS (%)
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={100}
+                          value={bobotSTS}
+                          onWheel={(e) => e.currentTarget.blur()}
+                          onChange={(e) =>
+                            handleSTSWeightChange(Number(e.target.value))
+                          }
+                          className={`w-full sm:w-16 h-10 sm:h-8 px-2 py-1 rounded-lg border border-slate-300 bg-white text-center text-base sm:text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 ${NO_SPINNER_CLS}`}
+                        />
+                      </label>
 
-                    <span className="text-slate-400">+</span>
+                      <label className="flex flex-col sm:flex-row sm:items-center gap-1">
+                        <span className="text-[11px] font-medium text-slate-500 sm:text-slate-700">
+                          SAS (%)
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          max={100}
+                          value={bobotSAS}
+                          onWheel={(e) => e.currentTarget.blur()}
+                          onChange={(e) =>
+                            handleSASWeightChange(Number(e.target.value))
+                          }
+                          className={`w-full sm:w-16 h-10 sm:h-8 px-2 py-1 rounded-lg border border-slate-300 bg-white text-center text-base sm:text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 ${NO_SPINNER_CLS}`}
+                        />
+                      </label>
 
-                    <label className="inline-flex items-center gap-1.5">
-                      <span>SAS</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={bobotSAS}
-                        onWheel={(e) => e.currentTarget.blur()}
-                        onChange={(e) =>
-                          handleSASWeightChange(Number(e.target.value))
-                        }
-                        className="w-16 px-2 py-1 rounded-lg border border-slate-300 bg-white text-center text-xs font-semibold text-slate-900"
-                      />
-                      <span>%</span>
-                    </label>
-
-                    <span className="text-slate-400">+</span>
-
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold ${
-                        bobotTP > 0
-                          ? "bg-blue-50 text-blue-800 border border-blue-200"
-                          : "bg-slate-100 text-slate-500 border border-slate-200"
-                      }`}
-                    >
-                      <span>TP (otomatis sisa):</span>
-                      <span className="font-bold">{bobotTP}%</span>
-                    </span>
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-1">
+                        <span className="text-[11px] font-medium text-slate-500 sm:hidden">
+                          TP (sisa)
+                        </span>
+                        <span
+                          className={`h-10 sm:h-8 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg font-semibold ${
+                            bobotTP > 0
+                              ? "bg-blue-50 text-blue-800 border border-blue-200"
+                              : "bg-slate-100 text-slate-500 border border-slate-200"
+                          }`}
+                        >
+                          <span className="hidden sm:inline">TP (sisa):</span>
+                          <span className="font-bold text-sm sm:text-xs">
+                            {bobotTP}%
+                          </span>
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
@@ -1107,7 +1193,7 @@ export default function InputNilaiPage() {
                           onClick={() =>
                             applyPreset(preset.bobotSTS, preset.bobotSAS)
                           }
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                          className={`px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
                             active
                               ? "bg-blue-700 border-blue-700 text-white"
                               : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
@@ -1122,20 +1208,20 @@ export default function InputNilaiPage() {
               </div>
 
               {!loadingTable && selectedSubjectId && tps.length === 0 && (
-                <div className="mb-5 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-800 text-sm">
+                <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-800 text-sm">
                   <div className="flex items-start gap-2.5">
                     <Info className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
                     <span>
                       Belum ada <strong>Tujuan Pembelajaran (TP)</strong> untuk{" "}
                       <strong>{selectedSubject?.namaMapel}</strong> Kelas{" "}
                       {selectedClass?.tingkat} Semester {settings.semester}.
-                      Anda tetap bisa mengisi nilai STS & SAS, atau tambahkan TP
-                      agar tombol ketercapaian muncul.
+                      Anda tetap bisa mengisi nilai STS &amp; SAS, atau
+                      tambahkan TP agar tombol ketercapaian muncul.
                     </span>
                   </div>
                   <Link
                     href="/guru/tp"
-                    className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3.5 py-2 rounded-xl text-xs inline-flex items-center gap-1.5"
+                    className="shrink-0 min-h-[40px] justify-center bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3.5 py-2 rounded-xl text-xs inline-flex items-center gap-1.5"
                   >
                     <span>Kelola TP</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -1143,279 +1229,777 @@ export default function InputNilaiPage() {
                 </div>
               )}
 
-              {/* Tabel Input Nilai */}
-              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                {tps.length > 0 && (
-                  <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                    <span>
-                      Pilihan ketercapaian TP:{" "}
-                      <strong className="text-emerald-700">✓ Tercapai</strong> •{" "}
-                      <strong className="text-rose-600">✕ Belum</strong> (klik
-                      ulang tombol aktif untuk mengosongkan).
-                    </span>
-                    <span className="text-slate-500">
-                      Ikon mata membuka pratinjau deskripsi rapor otomatis.
-                    </span>
-                  </div>
-                )}
+              {/* Bilah Pencarian, Filter Status & Toggle Tampilan Kartu / Tabel */}
+              {!loadingTable && students.length > 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 mb-4 space-y-3 shadow-sm">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Cari nama siswa, NIS, atau NISN..."
+                        className="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white pr-9 pl-9 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery("")}
+                          aria-label="Hapus pencarian"
+                          className="absolute top-1/2 right-2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
 
-                {loadingTable ? (
-                  <div className="p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
-                    <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-                    <span>Memuat daftar siswa dan nilai...</span>
+                    <div
+                      className="inline-flex shrink-0 self-start sm:self-auto rounded-xl border border-slate-200 bg-slate-100 p-1"
+                      role="group"
+                      aria-label="Mode tampilan"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("card")}
+                        className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                          viewMode === "card"
+                            ? "bg-blue-700 text-white shadow-sm"
+                            : viewMode === "auto"
+                              ? "bg-blue-700 text-white shadow-sm lg:bg-transparent lg:text-slate-600 lg:shadow-none lg:hover:bg-white"
+                              : "text-slate-600 hover:bg-white"
+                        }`}
+                      >
+                        <LayoutGrid className="h-3.5 w-3.5" />
+                        <span>Kartu</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("table")}
+                        className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                          viewMode === "table"
+                            ? "bg-blue-700 text-white shadow-sm"
+                            : viewMode === "auto"
+                              ? "text-slate-600 hover:bg-white lg:bg-blue-700 lg:text-white lg:shadow-sm"
+                              : "text-slate-600 hover:bg-white"
+                        }`}
+                      >
+                        <Table2 className="h-3.5 w-3.5" />
+                        <span>Tabel</span>
+                      </button>
+                    </div>
                   </div>
-                ) : students.length === 0 ? (
-                  <div className="p-12 text-center text-sm text-slate-500">
-                    Belum ada siswa terdaftar di{" "}
-                    <strong>
-                      {selectedClass
-                        ? formatClassLabel(selectedClass.namaKelas)
-                        : "-"}
-                    </strong>
-                    .
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left border-collapse">
-                      <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase tracking-wider">
-                        <tr>
-                          <th className="px-3 py-3 font-semibold text-center sticky left-0 z-10 bg-slate-50 border-r border-slate-200 w-11">
-                            No
-                          </th>
-                          <th className="px-3 py-3 font-semibold sticky left-11 z-10 bg-slate-50 border-r border-slate-200 min-w-[185px]">
-                            Nama Siswa
-                          </th>
-                          {tps.map((tp) => (
-                            <th
-                              key={tp.id}
-                              title={tp.deskripsiTP}
-                              className="px-1.5 py-3 font-semibold text-center min-w-[74px] cursor-help"
-                            >
-                              <span className="inline-block bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-mono text-[11px]">
-                                {tp.kodeTP}
-                              </span>
-                            </th>
-                          ))}
-                          <th className="px-2 py-3 font-semibold text-center min-w-[72px] bg-slate-100/80">
-                            Rata TP
-                          </th>
-                          <th className="px-1.5 py-3 font-semibold text-center min-w-[76px]">
-                            STS
-                          </th>
-                          <th className="px-1.5 py-3 font-semibold text-center min-w-[76px]">
-                            SAS
-                          </th>
-                          <th className="px-2 py-3 font-semibold text-center min-w-[68px] bg-blue-50/70 text-blue-800">
-                            NA
-                          </th>
-                          <th className="px-3 py-3 font-semibold min-w-[235px]">
-                            Ketercapaian TP
-                          </th>
-                        </tr>
-                      </thead>
 
-                      <tbody className="divide-y divide-slate-100">
-                        {computedRows.map((row, index) => (
-                          <tr
-                            key={row.student.id}
-                            className="hover:bg-slate-50/60"
-                          >
-                            <td className="px-3 py-2 text-center text-xs text-slate-500 sticky left-0 z-10 bg-white border-r border-slate-200 align-middle">
-                              {index + 1}
-                            </td>
-                            <td className="px-3 py-2 sticky left-11 z-10 bg-white border-r border-slate-200 align-middle">
-                              <p className="font-semibold text-slate-800 text-xs sm:text-sm leading-snug">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setStatusFilter("all")}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+                        statusFilter === "all"
+                          ? "bg-slate-900 border-slate-900 text-white"
+                          : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      Semua ({computedRows.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatusFilter("incomplete")}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+                        statusFilter === "incomplete"
+                          ? "bg-amber-600 border-amber-600 text-white"
+                          : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      Belum ada NA ({incompleteStudentsCount})
+                    </button>
+                    {(invalidStudentCount > 0 ||
+                      statusFilter === "invalid") && (
+                      <button
+                        type="button"
+                        onClick={() => setStatusFilter("invalid")}
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+                          statusFilter === "invalid"
+                            ? "bg-red-600 border-red-600 text-white"
+                            : "bg-red-50 border-red-200 text-red-700 hover:bg-red-100"
+                        }`}
+                      >
+                        Tidak valid ({invalidStudentCount})
+                      </button>
+                    )}
+
+                    {(searchQuery || statusFilter !== "all") && (
+                      <span className="ml-auto text-[11px] font-medium text-slate-500">
+                        Menampilkan {filteredRows.length} dari{" "}
+                        {computedRows.length} siswa
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Area Data Nilai */}
+              {loadingTable ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-12 flex items-center justify-center gap-2 text-slate-500 text-sm">
+                  <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+                  <span>Memuat daftar siswa dan nilai...</span>
+                </div>
+              ) : students.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-sm text-slate-500">
+                  Belum ada siswa terdaftar di{" "}
+                  <strong>
+                    {selectedClass
+                      ? formatClassLabel(selectedClass.namaKelas)
+                      : "-"}
+                  </strong>
+                  .
+                </div>
+              ) : filteredRows.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
+                  <p className="text-sm text-slate-600">
+                    Tidak ada siswa yang cocok dengan pencarian atau filter saat
+                    ini.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setStatusFilter("all");
+                    }}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Tampilkan Semua Siswa</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* MODE KARTU (Nyaman untuk HP, semua field langsung terbuka) */}
+                  <div className={`${cardContainerCls} space-y-3.5`}>
+                    {filteredRows.map((row) => (
+                      <article
+                        key={row.student.id}
+                        className={`bg-white rounded-2xl border overflow-hidden shadow-sm transition ${
+                          row.hasInvalid
+                            ? "border-red-300 ring-1 ring-red-200"
+                            : "border-slate-200"
+                        }`}
+                      >
+                        {/* Header Kartu Siswa */}
+                        <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-100 flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-xs font-bold text-white">
+                              {row.index + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <h3 className="font-bold text-slate-900 text-sm leading-snug break-words">
                                 {row.student.namaLengkap}
-                              </p>
-                              <p className="text-[11px] text-slate-400 font-mono">
-                                {row.student.nisn || row.student.nis || "-"}
-                              </p>
-                            </td>
+                              </h3>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 font-mono">
+                                <span>
+                                  {row.student.nisn || row.student.nis || "-"}
+                                </span>
+                                {row.draft.deskripsiManual && (
+                                  <span className="font-sans font-semibold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded">
+                                    Deskripsi Manual
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
 
-                            {tps.map((tp) => {
-                              const isInvalid = row.invalidTPIds.has(tp.id);
-                              return (
-                                <td
-                                  key={tp.id}
-                                  className="px-1.5 py-2 text-center align-middle"
-                                >
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={100}
-                                    step="any"
-                                    placeholder="-"
-                                    value={row.draft.tpInputs[tp.id] ?? ""}
-                                    onWheel={(e) => e.currentTarget.blur()}
-                                    onChange={(e) =>
-                                      updateTPInput(
-                                        row.student.id,
-                                        tp.id,
-                                        e.target.value,
-                                      )
-                                    }
-                                    className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-xs font-semibold focus:outline-none focus:ring-2 ${
-                                      isInvalid
-                                        ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
-                                        : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
-                                    }`}
-                                  />
-                                </td>
-                              );
-                            })}
+                          <div className="flex flex-col items-end shrink-0">
+                            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                              NA
+                            </span>
+                            {row.nilaiAkhir !== null ? (
+                              <span
+                                className={`mt-0.5 inline-flex min-w-[44px] items-center justify-center rounded-xl px-2.5 py-1 text-sm font-extrabold ${
+                                  row.nilaiAkhir >= 70
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-red-100 text-red-700"
+                                }`}
+                              >
+                                {row.nilaiAkhir}
+                              </span>
+                            ) : (
+                              <span className="mt-0.5 inline-flex min-w-[44px] items-center justify-center rounded-xl bg-slate-200/70 px-2.5 py-1 text-sm font-bold text-slate-500">
+                                -
+                              </span>
+                            )}
+                          </div>
+                        </div>
 
-                            <td className="px-2 py-2 text-center text-xs font-semibold text-slate-700 bg-slate-50/70 align-middle">
-                              {row.rataTP !== null
-                                ? row.rataTP.toFixed(1)
-                                : "-"}
-                            </td>
+                        <div className="p-4 space-y-4">
+                          {row.hasInvalid && (
+                            <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                              <AlertCircle className="h-4 w-4 shrink-0" />
+                              <span>
+                                Ada nilai di luar rentang 0–100. Perbaiki kolom
+                                berwarna merah.
+                              </span>
+                            </div>
+                          )}
 
-                            <td className="px-1.5 py-2 text-center align-middle">
+                          {/* Nilai TP */}
+                          {tps.length > 0 && (
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                                  Nilai Tujuan Pembelajaran
+                                </span>
+                                <span className="text-[11px] font-semibold text-slate-500">
+                                  Rata TP:{" "}
+                                  <strong className="text-slate-900">
+                                    {row.rataTP !== null
+                                      ? row.rataTP.toFixed(1)
+                                      : "-"}
+                                  </strong>
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                                {tps.map((tp) => {
+                                  const isInvalid = row.invalidTPIds.has(tp.id);
+                                  return (
+                                    <label
+                                      key={tp.id}
+                                      title={tp.deskripsiTP}
+                                      className="flex flex-col gap-1"
+                                    >
+                                      <span className="text-center font-mono text-[11px] font-bold text-blue-700 bg-blue-50 rounded-md py-0.5 truncate px-1">
+                                        {tp.kodeTP}
+                                      </span>
+                                      <input
+                                        type="number"
+                                        inputMode="decimal"
+                                        min={0}
+                                        max={100}
+                                        step="any"
+                                        placeholder="-"
+                                        aria-label={`Nilai ${tp.kodeTP} untuk ${row.student.namaLengkap}`}
+                                        value={row.draft.tpInputs[tp.id] ?? ""}
+                                        onWheel={(e) => e.currentTarget.blur()}
+                                        onChange={(e) =>
+                                          updateTPInput(
+                                            row.student.id,
+                                            tp.id,
+                                            e.target.value,
+                                          )
+                                        }
+                                        className={`h-11 w-full px-2 rounded-xl border text-center text-base sm:text-sm font-bold focus:outline-none focus:ring-2 ${NO_SPINNER_CLS} ${
+                                          isInvalid
+                                            ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
+                                            : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
+                                        }`}
+                                      />
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Nilai STS, SAS & Ringkasan Bobot */}
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100">
+                            <label className="flex flex-col gap-1">
+                              <span className="text-[11px] font-bold text-slate-600">
+                                STS ({bobotSTS}%)
+                              </span>
                               <input
                                 type="number"
+                                inputMode="decimal"
                                 min={0}
                                 max={100}
                                 step="any"
                                 placeholder="-"
+                                aria-label={`Nilai STS untuk ${row.student.namaLengkap}`}
                                 value={row.draft.stsInput}
                                 onWheel={(e) => e.currentTarget.blur()}
                                 onChange={(e) =>
                                   updateSTSInput(row.student.id, e.target.value)
                                 }
-                                className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-xs font-semibold focus:outline-none focus:ring-2 ${
+                                className={`h-11 w-full px-2 rounded-xl border text-center text-base sm:text-sm font-bold focus:outline-none focus:ring-2 ${NO_SPINNER_CLS} ${
                                   row.stsInvalid
                                     ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
                                     : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
                                 }`}
                               />
-                            </td>
+                            </label>
 
-                            <td className="px-1.5 py-2 text-center align-middle">
+                            <label className="flex flex-col gap-1">
+                              <span className="text-[11px] font-bold text-slate-600">
+                                SAS ({bobotSAS}%)
+                              </span>
                               <input
                                 type="number"
+                                inputMode="decimal"
                                 min={0}
                                 max={100}
                                 step="any"
                                 placeholder="-"
+                                aria-label={`Nilai SAS untuk ${row.student.namaLengkap}`}
                                 value={row.draft.sasInput}
                                 onWheel={(e) => e.currentTarget.blur()}
                                 onChange={(e) =>
                                   updateSASInput(row.student.id, e.target.value)
                                 }
-                                className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-xs font-semibold focus:outline-none focus:ring-2 ${
+                                className={`h-11 w-full px-2 rounded-xl border text-center text-base sm:text-sm font-bold focus:outline-none focus:ring-2 ${NO_SPINNER_CLS} ${
                                   row.sasInvalid
                                     ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
                                     : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
                                 }`}
                               />
-                            </td>
+                            </label>
 
-                            <td className="px-2 py-2 text-center bg-blue-50/40 align-middle">
-                              {row.nilaiAkhir !== null ? (
-                                <span
-                                  className={`inline-block min-w-[38px] px-2 py-1 rounded-lg text-xs font-bold ${
-                                    row.nilaiAkhir >= 70
-                                      ? "bg-emerald-100 text-emerald-800"
-                                      : "bg-red-100 text-red-700"
+                            <div className="flex flex-col gap-1">
+                              <span className="text-[11px] font-bold text-slate-600">
+                                Rata TP ({bobotTP}%)
+                              </span>
+                              <div className="h-11 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center text-sm font-bold text-slate-700">
+                                {row.rataTP !== null
+                                  ? row.rataTP.toFixed(1)
+                                  : "-"}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col gap-1">
+                              <span className="text-[11px] font-bold text-blue-800">
+                                Nilai Akhir
+                              </span>
+                              <div
+                                className={`h-11 rounded-xl border flex items-center justify-center text-sm font-extrabold ${
+                                  row.nilaiAkhir === null
+                                    ? "border-blue-100 bg-blue-50/50 text-slate-400"
+                                    : row.nilaiAkhir >= 70
+                                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                                      : "border-red-200 bg-red-50 text-red-700"
+                                }`}
+                              >
+                                {row.nilaiAkhir !== null ? row.nilaiAkhir : "-"}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Ketercapaian per TP (langsung terlihat beserta deskripsinya) */}
+                          {tps.length > 0 && (
+                            <div className="space-y-2 pt-2 border-t border-slate-100">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                                  Ketercapaian TP
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAllTPStatusForStudent(
+                                        row.student.id,
+                                        true,
+                                      )
+                                    }
+                                    className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                  >
+                                    Semua ✓
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAllTPStatusForStudent(
+                                        row.student.id,
+                                        false,
+                                      )
+                                    }
+                                    className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                                  >
+                                    Semua ✕
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAllTPStatusForStudent(
+                                        row.student.id,
+                                        null,
+                                      )
+                                    }
+                                    className="px-2 py-1 rounded-lg text-[11px] font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer"
+                                  >
+                                    Reset
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/40 overflow-hidden">
+                                {tps.map((tp) => {
+                                  const st = row.draft.tpStatus[tp.id];
+                                  return (
+                                    <div
+                                      key={tp.id}
+                                      className="p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white"
+                                    >
+                                      <div className="flex items-start gap-2 min-w-0">
+                                        <span className="shrink-0 font-mono text-[10px] font-bold bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded mt-0.5">
+                                          {tp.kodeTP}
+                                        </span>
+                                        <p className="text-xs text-slate-700 leading-snug">
+                                          {tp.deskripsiTP}
+                                        </p>
+                                      </div>
+
+                                      <div className="grid grid-cols-2 gap-1.5 shrink-0 sm:w-44">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            toggleTPStatus(
+                                              row.student.id,
+                                              tp.id,
+                                              true,
+                                            )
+                                          }
+                                          className={`min-h-[38px] rounded-lg border px-2 py-1 text-xs font-semibold transition cursor-pointer ${
+                                            st === true
+                                              ? "bg-emerald-600 border-emerald-600 text-white shadow-sm"
+                                              : "bg-white border-slate-200 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700"
+                                          }`}
+                                        >
+                                          ✓ Tercapai
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            toggleTPStatus(
+                                              row.student.id,
+                                              tp.id,
+                                              false,
+                                            )
+                                          }
+                                          className={`min-h-[38px] rounded-lg border px-2 py-1 text-xs font-semibold transition cursor-pointer ${
+                                            st === false
+                                              ? "bg-rose-500 border-rose-500 text-white shadow-sm"
+                                              : "bg-white border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-700"
+                                          }`}
+                                        >
+                                          ✕ Belum
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Pratinjau Deskripsi Rapor + Tombol Edit */}
+                          <div className="pt-2 border-t border-slate-100 space-y-2">
+                            {(row.deskripsiTertinggi ||
+                              row.deskripsiTerendah) && (
+                              <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-1.5 text-xs leading-relaxed">
+                                {row.deskripsiTertinggi && (
+                                  <p className="text-emerald-800">
+                                    <strong className="font-semibold">
+                                      Tertinggi:
+                                    </strong>{" "}
+                                    {row.deskripsiTertinggi}
+                                  </p>
+                                )}
+                                {row.deskripsiTerendah && (
+                                  <p className="text-rose-700">
+                                    <strong className="font-semibold">
+                                      Perlu Bimbingan:
+                                    </strong>{" "}
+                                    {row.deskripsiTerendah}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => openDescModal(row)}
+                              className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 transition cursor-pointer"
+                            >
+                              <Eye className="h-4 w-4 shrink-0" />
+                              <span>Pratinjau / Edit Deskripsi Rapor</span>
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+
+                  {/* MODE TABEL (Default Desktop, bisa dipilih manual di HP) */}
+                  <div
+                    className={`${tableContainerCls} bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm`}
+                  >
+                    {tps.length > 0 && (
+                      <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                        <span>
+                          Pilihan ketercapaian TP:{" "}
+                          <strong className="text-emerald-700">
+                            ✓ Tercapai
+                          </strong>{" "}
+                          • <strong className="text-rose-600">✕ Belum</strong>{" "}
+                          (klik ulang tombol aktif untuk mengosongkan).
+                        </span>
+                        <span className="text-slate-500">
+                          Ikon mata membuka pratinjau deskripsi rapor otomatis.
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm text-left border-collapse">
+                        <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase tracking-wider">
+                          <tr>
+                            <th className="hidden sm:table-cell px-3 py-3 font-semibold text-center sticky left-0 z-20 bg-slate-50 border-r border-slate-200 w-11 min-w-[44px]">
+                              No
+                            </th>
+                            <th className="px-3 py-3 font-semibold sticky left-0 sm:left-11 z-20 bg-slate-50 border-r border-slate-200 min-w-[140px] max-w-[165px] sm:min-w-[185px] sm:max-w-none shadow-[2px_0_6px_-4px_rgba(15,23,42,0.12)]">
+                              Nama Siswa
+                            </th>
+                            {tps.map((tp) => (
+                              <th
+                                key={tp.id}
+                                title={tp.deskripsiTP}
+                                className="px-1.5 py-3 font-semibold text-center min-w-[76px] cursor-help"
+                              >
+                                <span className="inline-block bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-mono text-[11px]">
+                                  {tp.kodeTP}
+                                </span>
+                              </th>
+                            ))}
+                            <th className="px-2 py-3 font-semibold text-center min-w-[72px] bg-slate-100/80">
+                              Rata TP
+                            </th>
+                            <th className="px-1.5 py-3 font-semibold text-center min-w-[76px]">
+                              STS
+                            </th>
+                            <th className="px-1.5 py-3 font-semibold text-center min-w-[76px]">
+                              SAS
+                            </th>
+                            <th className="px-2 py-3 font-semibold text-center min-w-[68px] bg-blue-50/70 text-blue-800">
+                              NA
+                            </th>
+                            <th className="px-3 py-3 font-semibold min-w-[240px]">
+                              Ketercapaian TP
+                            </th>
+                          </tr>
+                        </thead>
+
+                        <tbody className="divide-y divide-slate-100">
+                          {filteredRows.map((row) => (
+                            <tr
+                              key={row.student.id}
+                              className="hover:bg-slate-50/60"
+                            >
+                              <td className="hidden sm:table-cell px-3 py-2 text-center text-xs text-slate-500 sticky left-0 z-10 bg-white border-r border-slate-200 align-middle">
+                                {row.index + 1}
+                              </td>
+                              <td className="px-3 py-2 sticky left-0 sm:left-11 z-10 bg-white border-r border-slate-200 align-middle shadow-[2px_0_6px_-4px_rgba(15,23,42,0.12)]">
+                                <p className="font-semibold text-slate-800 text-xs sm:text-sm leading-snug">
+                                  <span className="sm:hidden text-[11px] font-bold text-slate-400 mr-1">
+                                    {row.index + 1}.
+                                  </span>
+                                  {row.student.namaLengkap}
+                                </p>
+                                <p className="text-[11px] text-slate-400 font-mono">
+                                  {row.student.nisn || row.student.nis || "-"}
+                                </p>
+                              </td>
+
+                              {tps.map((tp) => {
+                                const isInvalid = row.invalidTPIds.has(tp.id);
+                                return (
+                                  <td
+                                    key={tp.id}
+                                    className="px-1.5 py-2 text-center align-middle"
+                                  >
+                                    <input
+                                      type="number"
+                                      inputMode="decimal"
+                                      min={0}
+                                      max={100}
+                                      step="any"
+                                      placeholder="-"
+                                      value={row.draft.tpInputs[tp.id] ?? ""}
+                                      onWheel={(e) => e.currentTarget.blur()}
+                                      onChange={(e) =>
+                                        updateTPInput(
+                                          row.student.id,
+                                          tp.id,
+                                          e.target.value,
+                                        )
+                                      }
+                                      className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-base md:text-xs font-semibold focus:outline-none focus:ring-2 ${NO_SPINNER_CLS} ${
+                                        isInvalid
+                                          ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
+                                          : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
+                                      }`}
+                                    />
+                                  </td>
+                                );
+                              })}
+
+                              <td className="px-2 py-2 text-center text-xs font-semibold text-slate-700 bg-slate-50/70 align-middle">
+                                {row.rataTP !== null
+                                  ? row.rataTP.toFixed(1)
+                                  : "-"}
+                              </td>
+
+                              <td className="px-1.5 py-2 text-center align-middle">
+                                <input
+                                  type="number"
+                                  inputMode="decimal"
+                                  min={0}
+                                  max={100}
+                                  step="any"
+                                  placeholder="-"
+                                  value={row.draft.stsInput}
+                                  onWheel={(e) => e.currentTarget.blur()}
+                                  onChange={(e) =>
+                                    updateSTSInput(
+                                      row.student.id,
+                                      e.target.value,
+                                    )
+                                  }
+                                  className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-base md:text-xs font-semibold focus:outline-none focus:ring-2 ${NO_SPINNER_CLS} ${
+                                    row.stsInvalid
+                                      ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
+                                      : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
                                   }`}
-                                >
-                                  {row.nilaiAkhir}
-                                </span>
-                              ) : (
-                                <span className="text-slate-400 text-xs">
-                                  -
-                                </span>
-                              )}
-                            </td>
+                                />
+                              </td>
 
-                            <td className="px-3 py-2 align-middle">
-                              <div className="flex items-center justify-between gap-2">
-                                {tps.length === 0 ? (
-                                  <span className="text-[11px] text-slate-400 italic">
-                                    Belum ada TP
+                              <td className="px-1.5 py-2 text-center align-middle">
+                                <input
+                                  type="number"
+                                  inputMode="decimal"
+                                  min={0}
+                                  max={100}
+                                  step="any"
+                                  placeholder="-"
+                                  value={row.draft.sasInput}
+                                  onWheel={(e) => e.currentTarget.blur()}
+                                  onChange={(e) =>
+                                    updateSASInput(
+                                      row.student.id,
+                                      e.target.value,
+                                    )
+                                  }
+                                  className={`w-16 px-1.5 py-1.5 rounded-lg border text-center text-base md:text-xs font-semibold focus:outline-none focus:ring-2 ${NO_SPINNER_CLS} ${
+                                    row.sasInvalid
+                                      ? "border-red-500 bg-red-50 text-red-700 focus:ring-red-400"
+                                      : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:ring-blue-500"
+                                  }`}
+                                />
+                              </td>
+
+                              <td className="px-2 py-2 text-center bg-blue-50/40 align-middle">
+                                {row.nilaiAkhir !== null ? (
+                                  <span
+                                    className={`inline-block min-w-[38px] px-2 py-1 rounded-lg text-xs font-bold ${
+                                      row.nilaiAkhir >= 70
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : "bg-red-100 text-red-700"
+                                    }`}
+                                  >
+                                    {row.nilaiAkhir}
                                   </span>
                                 ) : (
-                                  <div className="flex flex-wrap gap-1 flex-1">
-                                    {tps.map((tp) => {
-                                      const st = row.draft.tpStatus[tp.id];
-                                      return (
-                                        <div
-                                          key={tp.id}
-                                          className="inline-flex items-center rounded-md border border-slate-200 overflow-hidden bg-white"
-                                        >
-                                          <span
-                                            title={tp.deskripsiTP}
-                                            className="px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 bg-slate-50 border-r border-slate-200 cursor-help"
-                                          >
-                                            {tp.kodeTP}
-                                          </span>
-                                          <button
-                                            type="button"
-                                            title={`${tp.kodeTP}: Tercapai`}
-                                            onClick={() =>
-                                              toggleTPStatus(
-                                                row.student.id,
-                                                tp.id,
-                                                true,
-                                              )
-                                            }
-                                            className={`px-1.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
-                                              st === true
-                                                ? "bg-emerald-600 text-white"
-                                                : "text-slate-400 hover:bg-emerald-50 hover:text-emerald-700"
-                                            }`}
-                                          >
-                                            ✓
-                                          </button>
-                                          <button
-                                            type="button"
-                                            title={`${tp.kodeTP}: Belum Tercapai`}
-                                            onClick={() =>
-                                              toggleTPStatus(
-                                                row.student.id,
-                                                tp.id,
-                                                false,
-                                              )
-                                            }
-                                            className={`px-1.5 py-0.5 text-[10px] font-bold border-l border-slate-200 transition cursor-pointer ${
-                                              st === false
-                                                ? "bg-rose-500 text-white"
-                                                : "text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                            }`}
-                                          >
-                                            ✕
-                                          </button>
-                                        </div>
-                                      );
-                                    })}
-                                    {row.draft.deskripsiManual && (
-                                      <span className="text-[10px] font-semibold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded self-center">
-                                        Manual
-                                      </span>
-                                    )}
-                                  </div>
+                                  <span className="text-slate-400 text-xs">
+                                    -
+                                  </span>
                                 )}
+                              </td>
 
-                                <button
-                                  type="button"
-                                  onClick={() => openDescModal(row)}
-                                  title="Pratinjau / Edit Deskripsi Rapor"
-                                  className="p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700 rounded-lg transition shrink-0 cursor-pointer"
-                                >
-                                  <Eye className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                              <td className="px-3 py-2 align-middle">
+                                <div className="flex items-center justify-between gap-2">
+                                  {tps.length === 0 ? (
+                                    <span className="text-[11px] text-slate-400 italic">
+                                      Belum ada TP
+                                    </span>
+                                  ) : (
+                                    <div className="flex flex-wrap gap-1.5 flex-1">
+                                      {tps.map((tp) => {
+                                        const st = row.draft.tpStatus[tp.id];
+                                        return (
+                                          <div
+                                            key={tp.id}
+                                            className="inline-flex items-center rounded-md border border-slate-200 overflow-hidden bg-white"
+                                          >
+                                            <span
+                                              title={tp.deskripsiTP}
+                                              className="px-1.5 py-1 font-mono text-[10px] font-bold text-slate-700 bg-slate-50 border-r border-slate-200 cursor-help"
+                                            >
+                                              {tp.kodeTP}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              title={`${tp.kodeTP}: Tercapai`}
+                                              onClick={() =>
+                                                toggleTPStatus(
+                                                  row.student.id,
+                                                  tp.id,
+                                                  true,
+                                                )
+                                              }
+                                              className={`min-h-[28px] px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
+                                                st === true
+                                                  ? "bg-emerald-600 text-white"
+                                                  : "text-slate-400 hover:bg-emerald-50 hover:text-emerald-700"
+                                              }`}
+                                            >
+                                              ✓
+                                            </button>
+                                            <button
+                                              type="button"
+                                              title={`${tp.kodeTP}: Belum Tercapai`}
+                                              onClick={() =>
+                                                toggleTPStatus(
+                                                  row.student.id,
+                                                  tp.id,
+                                                  false,
+                                                )
+                                              }
+                                              className={`min-h-[28px] px-2 py-1 text-[11px] font-bold border-l border-slate-200 transition cursor-pointer ${
+                                                st === false
+                                                  ? "bg-rose-500 text-white"
+                                                  : "text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                              }`}
+                                            >
+                                              ✕
+                                            </button>
+                                          </div>
+                                        );
+                                      })}
+                                      {row.draft.deskripsiManual && (
+                                        <span className="text-[10px] font-semibold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded self-center">
+                                          Manual
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => openDescModal(row)}
+                                    title="Pratinjau / Edit Deskripsi Rapor"
+                                    className="p-2 text-slate-500 hover:bg-blue-50 hover:text-blue-700 rounded-lg transition shrink-0 cursor-pointer"
+                                  >
+                                    <Eye className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                )}
-              </div>
+                </>
+              )}
 
               {tps.length > 0 && (
-                <div className="mt-5 bg-white rounded-2xl border border-slate-200 p-5">
+                <div className="mt-4 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
                   <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-3 flex items-center gap-2">
                     <BookOpen className="w-4 h-4 text-blue-700" />
                     <span>
@@ -1423,57 +2007,100 @@ export default function InputNilaiPage() {
                       {selectedSubject?.namaMapel})
                     </span>
                   </h3>
-                  <ul className="space-y-1.5 text-xs text-slate-600">
+                  <ul className="space-y-2 text-xs text-slate-600">
                     {tps.map((tp) => (
                       <li key={tp.id} className="flex items-start gap-2">
                         <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded shrink-0">
                           {tp.kodeTP}
                         </span>
-                        <span className="pt-0.5">{tp.deskripsiTP}</span>
+                        <span className="pt-0.5 leading-relaxed">
+                          {tp.deskripsiTP}
+                        </span>
                       </li>
                     ))}
                   </ul>
                 </div>
               )}
-            </>
+            </div>
+          )}
+
+          {/* Bar Simpan Melayang khusus HP/Tablet */}
+          {showMobileSaveBar && (
+            <div className="fixed right-0 bottom-0 left-0 z-30 lg:hidden border-t border-slate-200/90 bg-white/95 backdrop-blur-md px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_-12px_rgba(15,23,42,0.22)]">
+              <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-800 truncate">
+                    Terisi {filledStudentsCount}/{students.length} siswa
+                  </p>
+                  {invalidCellCount > 0 ? (
+                    <p className="text-[11px] font-semibold text-red-600 truncate">
+                      {invalidCellCount} kolom di luar 0–100
+                    </p>
+                  ) : isDirty ? (
+                    <p className="text-[11px] font-semibold text-amber-700 truncate">
+                      Ada perubahan belum disimpan
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 truncate">
+                      Semua perubahan tersimpan
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSaveAll}
+                  disabled={saving}
+                  className="shrink-0 min-h-[44px] bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white font-semibold px-4 py-2.5 rounded-xl text-sm flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  {saving ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Save className="w-4 h-4" />
+                  )}
+                  <span>{saving ? "Menyimpan..." : "Simpan Nilai"}</span>
+                </button>
+              </div>
+            </div>
           )}
 
           {/* Modal Pratinjau & Pengaturan Cepat Ketercapaian / Deskripsi Rapor */}
           {editingStudent && activeModalRow && (
-            <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-              <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-                  <div>
+            <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
+              <div className="bg-white rounded-t-3xl sm:rounded-2xl shadow-xl w-full max-w-xl max-h-[92dvh] flex flex-col overflow-hidden">
+                <div className="px-4 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
+                  <div className="min-w-0 pr-2">
                     <h3 className="font-bold text-slate-800 text-sm">
-                      Ketercapaian & Deskripsi Rapor
+                      Ketercapaian &amp; Deskripsi Rapor
                     </h3>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-500 truncate">
                       {editingStudent.namaLengkap}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setEditingStudent(null)}
-                    className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+                    aria-label="Tutup modal"
+                    className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer shrink-0"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
-                <div className="p-6 overflow-y-auto space-y-5">
+                <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 space-y-5">
                   {tps.length > 0 && (
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                           Pilih Ketercapaian per TP
                         </p>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() =>
                               setAllTPStatusForStudent(editingStudent.id, true)
                             }
-                            className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 cursor-pointer"
+                            className="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Check className="w-3 h-3" />
                             <span>Semua Tercapai</span>
@@ -1483,7 +2110,7 @@ export default function InputNilaiPage() {
                             onClick={() =>
                               setAllTPStatusForStudent(editingStudent.id, false)
                             }
-                            className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
+                            className="text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
                           >
                             Semua Belum
                           </button>
@@ -1492,22 +2119,22 @@ export default function InputNilaiPage() {
                             onClick={() =>
                               setAllTPStatusForStudent(editingStudent.id, null)
                             }
-                            className="text-[11px] font-medium px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer"
+                            className="text-[11px] font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer"
                           >
                             Kosongkan
                           </button>
                         </div>
                       </div>
 
-                      <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
+                      <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
                         {tps.map((tp) => {
                           const st = activeModalRow.draft.tpStatus[tp.id];
                           return (
                             <div
                               key={tp.id}
-                              className="p-2.5 flex items-center justify-between gap-3 text-xs"
+                              className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
                             >
-                              <div className="flex items-start gap-2 flex-1">
+                              <div className="flex items-start gap-2 flex-1 min-w-0">
                                 <span className="font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded shrink-0">
                                   {tp.kodeTP}
                                 </span>
@@ -1515,7 +2142,7 @@ export default function InputNilaiPage() {
                                   {tp.deskripsiTP}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-1 shrink-0">
+                              <div className="grid grid-cols-2 sm:flex items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -1525,7 +2152,7 @@ export default function InputNilaiPage() {
                                       true,
                                     )
                                   }
-                                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                  className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-lg text-xs sm:text-[11px] font-semibold border cursor-pointer ${
                                     st === true
                                       ? "bg-emerald-600 border-emerald-600 text-white"
                                       : "bg-white border-slate-300 text-slate-600 hover:bg-emerald-50"
@@ -1542,7 +2169,7 @@ export default function InputNilaiPage() {
                                       false,
                                     )
                                   }
-                                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                  className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-lg text-xs sm:text-[11px] font-semibold border cursor-pointer ${
                                     st === false
                                       ? "bg-rose-500 border-rose-500 text-white"
                                       : "bg-white border-slate-300 text-slate-600 hover:bg-rose-50"
@@ -1567,11 +2194,11 @@ export default function InputNilaiPage() {
                         Capaian Tercapai / Tertinggi
                       </label>
                       <textarea
-                        rows={2}
+                        rows={3}
                         value={modalTertinggi}
                         onChange={(e) => setModalTertinggi(e.target.value)}
                         placeholder="Akan terisi otomatis saat memilih Tercapai..."
-                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base sm:text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
                     <div>
@@ -1579,41 +2206,41 @@ export default function InputNilaiPage() {
                         Capaian yang Perlu Pendampingan
                       </label>
                       <textarea
-                        rows={2}
+                        rows={3}
                         value={modalTerendah}
                         onChange={(e) => setModalTerendah(e.target.value)}
                         placeholder="Akan terisi otomatis saat memilih Belum..."
-                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base sm:text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
                   </div>
+                </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-slate-50/60">
+                  <button
+                    type="button"
+                    onClick={handleResetDescToAuto}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-700 hover:bg-blue-50 px-3 py-2 rounded-xl transition cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Otomatis</span>
+                  </button>
+
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={handleResetDescToAuto}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-blue-700 hover:bg-blue-50 px-3 py-2 rounded-xl transition cursor-pointer"
+                      onClick={() => setEditingStudent(null)}
+                      className="min-h-[42px] px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-200/70 cursor-pointer"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Reset ke Otomatis</span>
+                      Tutup
                     </button>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditingStudent(null)}
-                        className="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
-                      >
-                        Tutup
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveManualDesc}
-                        className="bg-blue-700 hover:bg-blue-800 text-white font-semibold px-4 py-2 rounded-xl text-sm cursor-pointer"
-                      >
-                        Simpan Teks Manual
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSaveManualDesc}
+                      className="min-h-[42px] bg-blue-700 hover:bg-blue-800 text-white font-semibold px-4 py-2 rounded-xl text-sm cursor-pointer"
+                    >
+                      Simpan Manual
+                    </button>
                   </div>
                 </div>
               </div>
