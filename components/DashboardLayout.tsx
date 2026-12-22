@@ -353,6 +353,15 @@ export default function DashboardLayout({
           <main className="mx-auto w-full max-w-7xl flex-1 p-3 sm:p-6 print:max-w-none print:p-0">
             {children}
           </main>
+          {/* Footer */}
+          <footer className="relative z-10 w-full shrink-0 px-4 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center print:hidden">
+            <p className="text-xs tracking-wide text-slate-500">
+              Dikembangkan oleh{" "}
+              <span className="font-semibold text-slate-700">
+                ABD. FAQIH, S.Pd.
+              </span>
+            </p>
+          </footer>
         </div>
       </div>
 
